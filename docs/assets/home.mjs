@@ -115,6 +115,28 @@ function setupStage() {
   const frame = stage.querySelector(".stage-frame");
   const glow = frame.querySelector(".stage-glow");
   const capCards = [...document.querySelectorAll(".cap-card")];
+  const radarWord = document.getElementById("radar-game");
+  const radarLine = document.querySelector(".radar-underline");
+  let lineStretch;
+  const radarGames = [
+    ["原神", "#ffe7a1"], ["明日方舟", "#9cdeff"],
+    ["鸣潮", "#5489ff"], ["终末地", "#ffe43b"],
+    ["异环", "#ef9dff"], ["FGO", "#ffbe82"],
+    ["绝区零", "#c5f244"], ["崩铁", "#bbaaff"],
+  ];
+  const radarPeriod = 3;
+  // Drive the word and its exit from the stage clock so pausing freezes both.
+  const radarBounce = radarWord.animate([
+    { offset: 0, opacity: 0, transform: "translateY(.24em) scale(.94, .88)", easing: "ease-out" },
+    { offset: .08, opacity: 1, transform: "translateY(-.09em) scale(.98, 1.07)", easing: "ease-in-out" },
+    { offset: .14, transform: "translateY(.025em) scale(1.025, .97)", easing: "ease-out" },
+    { offset: .2, transform: "none" },
+    { offset: .94, opacity: 1, transform: "none", easing: "ease-in" },
+    { offset: 1, opacity: 0, transform: "translateY(.08em) scale(.96, .90)" },
+  ], radarPeriod * 1000);
+  radarBounce.pause();
+  let radarElapsed = 0;
+  let radarIndex = 0;
   const chapterPills = [...document.querySelectorAll(".chapter-pill")];
   const pointerQuery = matchMedia("(pointer: fine) and (prefers-reduced-motion: no-preference)");
 
@@ -712,10 +734,16 @@ function setupStage() {
     if (image.complete && image.naturalWidth) bake(image, index);
     else image.addEventListener("load", () => bake(image, index), { once: true });
   };
+  canvas.addEventListener("webglcontextlost", () => {
+    view.classList.remove("is-ready");
+    firstPhoto.removeAttribute("aria-hidden");
+    showStatus(status, "三维画面暂时中断，先显示演示图。");
+  });
+  canvas.addEventListener("webglcontextrestored", ensureLoop);
   watch(firstPhoto, 0);
 
   const loadRest = () => {
-    ["assets/demo/02.jpg", "assets/demo/03.jpg", "assets/demo/04.jpg"].forEach((src, index) => {
+    ["assets/demo/02.webp", "assets/demo/03.webp", "assets/demo/04.webp"].forEach((src, index) => {
       const image = new Image();
       image.decoding = "async";
       image.src = src;
@@ -748,9 +776,6 @@ function setupStage() {
 
       const front = new THREE.Vector3(0, 0, 1).transformDirection(screen.matrixWorld);
       if (front.z < 0.9) showStatus(status, "模型朝向和屏幕法线不一致。");
-      view.classList.add("is-ready");
-      view.querySelector(".stage-fallback").setAttribute("aria-hidden", "true");
-      if (front.z >= 0.9) showStatus(status, "演示图已经在圆屏上。");
       modelLoaded = true;
 
       window.__badge = {
@@ -782,6 +807,7 @@ function setupStage() {
     const width = Math.max(view.clientWidth, 1);
     const height = Math.max(view.clientHeight, 1);
     camera.aspect = width / height;
+    camera.zoom = matchMedia("(max-width: 38rem) and (orientation: portrait)").matches ? 1.24 : 1;
     camera.updateProjectionMatrix();
     renderer.setSize(width, height, false);
     if (modelLoaded) renderer.render(scene, camera);
@@ -829,7 +855,7 @@ function setupStage() {
 
   function loop(now) {
     rafId = 0;
-    if (document.hidden || !filmVisible) return;
+    if (document.hidden || !filmVisible || renderer.getContext().isContextLost()) return;
 
     const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
     last = now;
@@ -866,6 +892,32 @@ function setupStage() {
       document.documentElement.classList.toggle("is-dark-beat", cinemaIn > 0.45 && !leavingBottom);
 
       const beatIdx = beatIndexAt(shown);
+      if (beatIdx === 5) {
+        if (activeBeat !== 5) radarElapsed = 0;
+        else if (playing) radarElapsed += dt;
+        const index = Math.floor(radarElapsed / radarPeriod) % radarGames.length;
+        if (index !== radarIndex) {
+          radarIndex = index;
+          const [name, color] = radarGames[index];
+          const previousWidth = radarWord.offsetWidth;
+          radarWord.textContent = name;
+          radarWord.style.color = color;
+          lineStretch?.cancel();
+          lineStretch = null;
+          const nextWidth = radarWord.offsetWidth;
+          if (activeBeat === 5 && previousWidth && nextWidth && previousWidth !== nextWidth) {
+            lineStretch = radarLine.animate(
+              [{ transform: `scaleX(${previousWidth / nextWidth})` }, { transform: "scaleX(1)" }],
+              { duration: 600, easing: "cubic-bezier(.22, 1, .36, 1)" }
+            );
+            lineStretch.pause();
+          }
+        }
+        const phase = radarElapsed % radarPeriod;
+        if (lineStretch) lineStretch.currentTime = Math.min(600, phase * 1000);
+        // First visit opens on the fully readable punchline.
+        radarBounce.currentTime = 1000 * (radarElapsed < radarPeriod ? Math.max(.6, phase) : phase);
+      }
       setActiveBeat(beatIdx);
     }
 
@@ -942,12 +994,14 @@ function setupStage() {
     const showcase = reduced.matches || liveActive ? { x: 0, y: 0 } : hardwareAngleAt(shown);
     rig.rotation.set(showcase.x + userPitch + tiltX, showcase.y + userYaw + tiltY, 0);
 
+    let screenPainted = false;
     if (liveActive && liveCtrl) {
       liveCtrl.update(now, dt, rig.rotation.y, rig.rotation.x);
       effect = { name: "live", index: liveCtrl.sim.current, mode: "live", dark: liveCtrl.sim.sleeping, turns: 0 };
       try {
         liveCtrl.drawTo512(screenContext, baked, now);
         texture.needsUpdate = true;
+        screenPainted = true;
       } catch (error) {
         window.__badgeError = `${error.message} effect=live`;
       }
@@ -957,6 +1011,7 @@ function setupStage() {
       try {
         liveCtrl.drawTo512(screenContext, baked, now);
         texture.needsUpdate = true;
+        screenPainted = true;
       } catch (error) {
         window.__badgeError = `${error.message} effect=live-paused`;
       }
@@ -965,11 +1020,17 @@ function setupStage() {
       try {
         paintScreen(screenContext, effect);
         texture.needsUpdate = true;
+        screenPainted = true;
       } catch (error) {
         window.__badgeError = `${error.message} effect=${effect.name}`;
       }
     }
     renderer.render(scene, camera);
+    if (modelLoaded && baked[0] && screenPainted && !view.classList.contains("is-ready") && !renderer.getContext().isContextLost()) {
+      view.classList.add("is-ready");
+      firstPhoto.setAttribute("aria-hidden", "true");
+      if (window.__badge.frontZ >= 0.9) showStatus(status, "演示图已经在圆屏上。");
+    }
 
     const settling =
       liveActive ||
@@ -1287,7 +1348,7 @@ function drawRadarBeat(ctx, image, phase) {
 
 function bakedImage(index) {
   const frames = window.__badgeBaked;
-  return frames && Number.isInteger(index) ? frames[index] : null;
+  return frames && Number.isInteger(index) ? (frames[index] ?? frames[0]) : null;
 }
 
 function drawRotated(context, image, turns) {
@@ -1364,10 +1425,10 @@ function setupStudioDemo() {
   };
 
   const DEMO_SOURCES = [
-    "assets/demo/01.jpg",
-    "assets/demo/02.jpg",
-    "assets/demo/03.jpg",
-    "assets/demo/04.jpg",
+    "assets/demo/01.webp",
+    "assets/demo/02.webp",
+    "assets/demo/03.webp",
+    "assets/demo/04.webp",
   ];
 
   const loadedDemos = new Array(DEMO_SOURCES.length).fill(null);
