@@ -105,6 +105,12 @@ function setupStage() {
   const canvas = document.getElementById("badge-stage");
   const status = document.getElementById("stage-status");
   const dragHint = document.getElementById("stage-drag-hint");
+  const motionToggle = document.getElementById("stage-motion-toggle");
+  const capLive = document.getElementById("cap-live");
+  const liveIntro = document.getElementById("live-intro");
+  const liveConsole = document.getElementById("live-console");
+  const liveEnterBtn = document.getElementById("live-enter-btn");
+  const cinemaDock = document.querySelector(".cinema-dock");
   const view = canvas.parentElement;
   const frame = stage.querySelector(".stage-frame");
   const glow = frame.querySelector(".stage-glow");
@@ -112,11 +118,14 @@ function setupStage() {
   const chapterPills = [...document.querySelectorAll(".chapter-pill")];
   const pointerQuery = matchMedia("(pointer: fine) and (prefers-reduced-motion: no-preference)");
 
-  const BEAT_TARGETS = [0.22, 0.41, 0.59, 0.77, 0.93];
-  const BEAT_IDS = ["place", "fade", "slide", "ripple", "spin"];
+  const BEAT_TARGETS = [0.17, 0.30, 0.43, 0.56, 0.69, 0.81, 0.94];
+  const BEAT_IDS = ["place", "fade", "slide", "ripple", "spin", "radar-beat", "try-live"];
+  const DEFAULT_DRAG_HINT = "拖动徽章可 360° 翻转查看机身与声学开孔 · 滚动浏览演示";
 
   // Declare all mutable state up front (no TDZ hazards from synchronous image-load callbacks)
   let clock = 0;
+  let placeTurnRad = 0; // Smooth hero rotation angle (decays shortest-arc to 0 on scroll; zero snap)
+  let userPaused = false;
   let last = performance.now();
   let lastHeroOut = -1;
   let lastCinemaIn = -1;
@@ -129,6 +138,15 @@ function setupStage() {
   let manualOverride = null;
   let shown = 0;
   let activeBeat = 0;
+
+  // In-place Beat 07 Live Firmware Simulator state (lazy-loaded on demand)
+  let liveActive = false;
+  let liveLoading = false;
+  let liveCtrl = null;
+  let screenMesh = null;
+  let powerKeyMesh = null;
+  let bootKeyMesh = null;
+  let presetTarget = null; // { yaw, pitch } smooth angle animation in live mode
 
   // Hover tilt & dynamic cursor studio lighting state
   let tiltX = 0;
@@ -151,7 +169,8 @@ function setupStage() {
   let velPitch = 0;
   let isDragging = false;
   let dragPointerId = null;
-  let dragMode = null; // "pending" | "orbit" | "scroll"
+  let dragMode = null; // "pending" | "orbit" | "scroll" | "live_pending" | "live_swipe"
+  let liveDownHit = null;
   let startPtrX = 0;
   let startPtrY = 0;
   let lastPtrX = 0;
@@ -162,8 +181,127 @@ function setupStage() {
   let rafId = 0;
   let modelLoaded = false;
 
-  const isPlaying = () => !reduced.matches;
+  const isPlaying = () => !reduced.matches && !userPaused;
   const cinemaAllowed = () => !reduced.matches && !shortViewport.matches;
+
+  const syncLiveInert = () => {
+    if (!capLive) return;
+    if (!cinemaAllowed()) {
+      capLive.inert = false;
+      return;
+    }
+    capLive.inert = activeBeat !== 6;
+  };
+
+  const exitLiveMode = (keepAngle = false) => {
+    if (!liveActive) return;
+    liveActive = false;
+    presetTarget = null;
+    document.documentElement.classList.remove("is-live-sim");
+    if (capLive) capLive.classList.remove("is-live-open");
+    if (liveIntro) liveIntro.inert = false;
+    if (liveConsole) liveConsole.inert = true;
+    if (cinemaDock) cinemaDock.inert = false;
+    if (liveCtrl) liveCtrl.resetKeys();
+    frame.dataset.cursor = "grab";
+    if (dragHint) {
+      dragHint.textContent = DEFAULT_DRAG_HINT;
+      dragHint.classList.remove("is-faded");
+    }
+    if (!keepAngle) beginSmoothReturn();
+    ensureLoop();
+  };
+
+  const enterLiveMode = async () => {
+    if (liveActive || liveLoading || !capLive || !liveIntro || !liveConsole) return;
+    liveLoading = true;
+    const origText = liveEnterBtn ? liveEnterBtn.textContent : "";
+    if (liveEnterBtn) {
+      liveEnterBtn.disabled = true;
+      liveEnterBtn.textContent = "正在载入实机固件引擎…";
+    }
+    try {
+      if (!liveCtrl) {
+        const { createInPlaceLiveController } = await import("./badge_sim.mjs");
+        liveCtrl = createInPlaceLiveController({
+          THREE,
+          camera,
+          canvas,
+          panelRoot: liveConsole,
+          getMeshes: () => ({ screen: screenMesh, powerKey: powerKeyMesh, bootKey: bootKeyMesh }),
+          onPresetAngle: (yaw, pitch, note) => {
+            returningToScroll = false;
+            velYaw = 0;
+            velPitch = 0;
+            presetTarget = { yaw, pitch };
+            const st = document.getElementById("live-status");
+            if (st && note) st.textContent = note;
+            ensureLoop();
+          },
+          onExit: () => exitLiveMode(false),
+          onNeedFrame: () => ensureLoop(),
+        });
+        window.__badgeSim = liveCtrl;
+      }
+
+      // Keep the 3D model completely fixed in its current position/pose; smoothly pop open the console window.
+      liveActive = true;
+      presetTarget = null;
+      returningToScroll = false;
+      velYaw = 0;
+      velPitch = 0;
+      document.documentElement.classList.add("is-live-sim");
+      capLive.classList.add("is-live-open");
+      liveIntro.inert = true;
+      liveConsole.inert = false;
+      if (cinemaDock) cinemaDock.inert = true;
+      liveCtrl.syncUI();
+      if (dragHint) {
+        dragHint.textContent = "点击圆屏与物理侧键操作固件 · 按住拖动可 360° 翻转机身";
+        dragHint.classList.remove("is-faded");
+      }
+      requestAnimationFrame(() => {
+        const firstControl = liveConsole.querySelector(".live-seg-btn");
+        if (firstControl && liveActive) firstControl.focus({ preventScroll: true });
+      });
+      ensureLoop();
+    } catch (err) {
+      const hint = capLive.querySelector(".live-enter-hint");
+      if (hint) hint.textContent = `加载失败（${err?.message || "请重试"}）`;
+    } finally {
+      liveLoading = false;
+      if (liveEnterBtn) {
+        liveEnterBtn.disabled = false;
+        liveEnterBtn.textContent = origText;
+      }
+    }
+  };
+
+  if (liveEnterBtn) {
+    liveEnterBtn.addEventListener("click", () => {
+      enterLiveMode();
+    });
+  }
+
+  const syncMotionButton = () => {
+    if (!motionToggle) return;
+    if (reduced.matches) {
+      motionToggle.hidden = true;
+      return;
+    }
+    motionToggle.hidden = false;
+    motionToggle.textContent = userPaused ? "继续演示动画" : "暂停演示动画";
+    view.style.animationPlayState = userPaused ? "paused" : "running";
+  };
+  if (motionToggle) {
+    motionToggle.addEventListener("click", () => {
+      userPaused = !userPaused;
+      syncMotionButton();
+      ensureLoop();
+    });
+  }
+  syncMotionButton();
+  reduced.addEventListener("change", syncMotionButton);
 
   const beginSmoothReturn = () => {
     if (isDragging) return;
@@ -204,13 +342,20 @@ function setupStage() {
     } else {
       measureFilm();
     }
+    syncLiveInert();
     ensureLoop();
   };
 
   const scrollToBeat = (beatIndex) => {
     const idx = Math.max(0, Math.min(BEAT_TARGETS.length - 1, beatIndex));
+    if (idx !== 6 && liveActive) exitLiveMode(true);
     beginSmoothReturn();
     if (!cinemaAllowed()) {
+      if (idx === 6) {
+        window.scrollTo({ top: 0, behavior: reduced.matches ? "auto" : "smooth" });
+        enterLiveMode();
+        return;
+      }
       const targetEl = document.getElementById(BEAT_IDS[idx]);
       if (targetEl) targetEl.scrollIntoView({ behavior: reduced.matches ? "auto" : "smooth" });
       return;
@@ -258,7 +403,11 @@ function setupStage() {
       if (manualOverride !== null) return;
       const nextProgress = clamp01((window.scrollY - filmStart) / filmSpan);
       if (Math.abs(nextProgress - lastScrollTarget) > 0.0004) {
-        beginSmoothReturn();
+        if (liveActive && cinemaAllowed()) {
+          if (nextProgress < 0.82) exitLiveMode(false);
+        } else {
+          beginSmoothReturn();
+        }
         lastScrollTarget = nextProgress;
       }
       targetProgress = nextProgress;
@@ -294,8 +443,9 @@ function setupStage() {
   };
 
   frame.addEventListener("pointerdown", (event) => {
-    if (event.pointerType === "mouse" && event.button !== 0) return;
+    if (event.pointerType === "mouse" && event.button !== 0 && event.button !== 2) return;
     returningToScroll = false;
+    presetTarget = null;
     velYaw = 0;
     velPitch = 0;
     dragPointerId = event.pointerId;
@@ -306,8 +456,36 @@ function setupStage() {
     hoverActive = true;
     updatePointerCoords(event);
 
+    if (liveActive && liveCtrl) {
+      liveDownHit = liveCtrl.raycastPointer(event.clientX, event.clientY);
+      const forceOrbit = event.button === 2 || !liveDownHit || liveDownHit.kind === "body";
+      if (forceOrbit) {
+        dragMode = "orbit";
+        isDragging = true;
+        targetTiltX = 0;
+        targetTiltY = 0;
+        frame.classList.add("is-dragging");
+      } else if (
+        liveDownHit.kind === "screen" &&
+        (liveCtrl.getInteractionMode() === "swipe" || event.shiftKey)
+      ) {
+        dragMode = "live_swipe";
+      } else {
+        dragMode = "live_pending";
+      }
+      try { frame.setPointerCapture(event.pointerId); } catch (_) {}
+      ensureLoop();
+      return;
+    }
+
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+
     if (event.pointerType === "touch") {
       dragMode = "pending";
+    } else if (activeBeat === 6 && cinemaAllowed()) {
+      // On Beat 07 preview: short click enters live mode, drag >= 7px orbits 360°!
+      dragMode = "beat7_click_or_orbit";
+      try { frame.setPointerCapture(event.pointerId); } catch (_) {}
     } else {
       dragMode = "orbit";
       isDragging = true;
@@ -324,15 +502,49 @@ function setupStage() {
     if (event.pointerType === "mouse" || event.pointerType === "pen") {
       hoverActive = true;
       updatePointerCoords(event);
+      if (liveActive && liveCtrl && dragPointerId === null) {
+        const hit = liveCtrl.raycastPointer(event.clientX, event.clientY);
+        if (hit.kind === "power") {
+          frame.dataset.cursor = "pointer";
+          if (dragHint) dragHint.textContent = "点击物理侧键 · POWER（熄屏 / 唤醒）";
+        } else if (hit.kind === "boot") {
+          frame.dataset.cursor = "pointer";
+          if (dragHint) dragHint.textContent = "点击物理侧键 · BOOT（开 / 关 6 页内置菜单）";
+        } else if (hit.kind === "screen") {
+          const swipeMode = liveCtrl.getInteractionMode() === "swipe";
+          frame.dataset.cursor = swipeMode ? "touch" : "pointer";
+          if (dragHint) {
+            dragHint.textContent = swipeMode
+              ? "屏面滑动手势：左/右切图 · 上滑开菜单 · 下滑关菜单 · 拖外框旋转"
+              : "轻点屏面操作固件 UI · 按住拖动可 360° 翻转机身";
+          }
+        } else {
+          frame.dataset.cursor = "grab";
+          if (dragHint) dragHint.textContent = "按住任意位置拖动 · 360° 查看 CNC 外壳、侧键与声学开孔";
+        }
+      }
       ensureLoop();
     }
 
     if (dragPointerId !== event.pointerId) return;
 
+    const totalDx = event.clientX - startPtrX;
+    const totalDy = event.clientY - startPtrY;
+    const moved = Math.hypot(totalDx, totalDy);
+
+    if (dragMode === "live_pending" || dragMode === "beat7_click_or_orbit") {
+      if (moved < 8) return;
+      dragMode = "orbit";
+      isDragging = true;
+      targetTiltX = 0;
+      targetTiltY = 0;
+      frame.classList.add("is-dragging");
+      lastPtrX = event.clientX;
+      lastPtrY = event.clientY;
+    }
+
     if (dragMode === "pending") {
-      const totalDx = event.clientX - startPtrX;
-      const totalDy = event.clientY - startPtrY;
-      if (Math.hypot(totalDx, totalDy) < 7) return;
+      if (moved < 7) return;
       if (Math.abs(totalDx) >= Math.abs(totalDy) * 0.85) {
         dragMode = "orbit";
         isDragging = true;
@@ -369,12 +581,36 @@ function setupStage() {
 
   const endOrbitDrag = (event) => {
     if (dragPointerId !== event.pointerId) return;
-    if (isDragging) {
-      try { frame.releasePointerCapture(event.pointerId); } catch (_) {}
+    try { frame.releasePointerCapture(event.pointerId); } catch (_) {}
+
+    const dx = event.clientX - startPtrX;
+    const dy = event.clientY - startPtrY;
+    const dist = Math.hypot(dx, dy);
+    const nowMs = performance.now();
+
+    if (liveActive && liveCtrl) {
+      if (dragMode === "live_swipe" && liveDownHit?.kind === "screen" && dist >= 22) {
+        const dir = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? "right" : "left") : dy > 0 ? "down" : "up";
+        liveCtrl.sim.handleSwipe(dir, liveDownHit.x466, liveDownHit.y466, nowMs);
+      } else if ((dragMode === "live_pending" || dragMode === "live_swipe") && dist < 10 && liveDownHit) {
+        if (liveDownHit.kind === "boot") {
+          liveCtrl.triggerKeyVisual("boot");
+          liveCtrl.sim.pressBootKey(nowMs);
+        } else if (liveDownHit.kind === "power") {
+          liveCtrl.triggerKeyVisual("power");
+          liveCtrl.sim.pressPowerKey(nowMs);
+        } else if (liveDownHit.kind === "screen") {
+          liveCtrl.sim.handleTap(liveDownHit.x466, liveDownHit.y466, nowMs);
+        }
+      }
+    } else if (dragMode === "beat7_click_or_orbit" && dist < 8) {
+      enterLiveMode();
     }
+
     isDragging = false;
     dragPointerId = null;
     dragMode = null;
+    liveDownHit = null;
     frame.classList.remove("is-dragging");
     if (event.pointerType === "touch") {
       hoverActive = false;
@@ -385,6 +621,10 @@ function setupStage() {
     }
     ensureLoop();
   };
+
+  frame.addEventListener("contextmenu", (event) => {
+    if (liveActive) event.preventDefault();
+  });
 
   frame.addEventListener("pointerup", endOrbitDrag);
   frame.addEventListener("pointercancel", endOrbitDrag);
@@ -425,9 +665,13 @@ function setupStage() {
   keyLight.position.set(0.4, 0.55, 0.5);
   scene.add(keyLight);
 
-  const rimLight = new THREE.DirectionalLight(0xc8deff, 0.32);
+  const rimLight = new THREE.DirectionalLight(0xc8deff, 0.34);
   rimLight.position.set(-0.55, 0.25, -0.35);
   scene.add(rimLight);
+
+  const portFillLight = new THREE.DirectionalLight(0xffe9cf, 0.2);
+  portFillLight.position.set(-0.42, -0.45, 0.28);
+  scene.add(portFillLight);
 
   // Dynamic cursor-following directional studio lights (distance-independent: smooth metallic sheen, zero white-out)
   const cursorLight = new THREE.DirectionalLight(0xe4f0ff, 0);
@@ -487,6 +731,9 @@ function setupStage() {
     (gltf) => {
       rig.add(gltf.scene);
       const screen = gltf.scene.getObjectByName("Screen");
+      screenMesh = screen;
+      powerKeyMesh = gltf.scene.getObjectByName("Side key 42");
+      bootKeyMesh = gltf.scene.getObjectByName("Side key -40");
       const material = screen.material.clone();
       // True physical AMOLED: dark obsidian glass base + pure emissiveMap (no diffuse white double-exposure)
       material.color.set(0x060608);
@@ -568,6 +815,10 @@ function setupStage() {
       if (isCurrent) btn.setAttribute("aria-current", "step");
       else btn.removeAttribute("aria-current");
     });
+    syncLiveInert();
+    if (index !== 6 && liveActive && cinemaAllowed()) {
+      exitLiveMode(true);
+    }
   };
 
   function ensureLoop() {
@@ -618,9 +869,27 @@ function setupStage() {
       setActiveBeat(beatIdx);
     }
 
-    // Release inertia or seamless shortest-arc return to scroll choreography
+    // Smooth continuous hero rotation that eases shortest-arc back to 0 on scroll (never snaps!)
+    if (playing && !liveActive && shown < 0.08) {
+      placeTurnRad = wrapAnglePi(placeTurnRad + (dt / 14) * Math.PI * 2);
+    } else if (Math.abs(placeTurnRad) > 0.0008) {
+      placeTurnRad *= Math.pow(0.002, dt);
+      if (Math.abs(placeTurnRad) < 0.0008) placeTurnRad = 0;
+    }
+
+    // Release inertia, live preset easing, or seamless shortest-arc return to scroll choreography
     if (!isDragging) {
-      if (returningToScroll) {
+      if (presetTarget) {
+        const k = 1 - Math.pow(0.0005, dt);
+        const diffYaw = wrapAnglePi(presetTarget.yaw - userYaw);
+        userYaw += diffYaw * k;
+        userPitch += (presetTarget.pitch - userPitch) * k;
+        if (Math.abs(diffYaw) < 0.0015 && Math.abs(presetTarget.pitch - userPitch) < 0.0015) {
+          userYaw = presetTarget.yaw;
+          userPitch = presetTarget.pitch;
+          presetTarget = null;
+        }
+      } else if (returningToScroll) {
         const ret = Math.pow(0.05, dt);
         userYaw *= ret;
         userPitch *= ret;
@@ -645,8 +914,8 @@ function setupStage() {
       }
     }
 
-    // Responsive hover tilt + dynamic cursor studio lighting (works at all scroll stages)
-    const tiltOn = pointerQuery.matches && !isDragging && hoverActive;
+    // Responsive hover tilt + dynamic cursor studio lighting (disable hover tilt in live mode for razor-exact clicks!)
+    const tiltOn = pointerQuery.matches && !isDragging && hoverActive && !liveActive;
     const tiltLerp = 1 - Math.pow(0.0008, dt);
     tiltX += ((tiltOn ? targetTiltX : 0) - tiltX) * tiltLerp;
     tiltY += ((tiltOn ? targetTiltY : 0) - tiltY) * tiltLerp;
@@ -670,21 +939,44 @@ function setupStage() {
       glow.style.setProperty("--glow-boost", boost.toFixed(3));
     }
 
-    const showcase = reduced.matches ? { x: 0, y: 0 } : hardwareAngleAt(shown);
+    const showcase = reduced.matches || liveActive ? { x: 0, y: 0 } : hardwareAngleAt(shown);
     rig.rotation.set(showcase.x + userPitch + tiltX, showcase.y + userYaw + tiltY, 0);
 
-    effect = effectAt(shown, playing ? clock : 0);
-    try {
-      paintScreen(screenContext, effect);
-      texture.needsUpdate = true;
-    } catch (error) {
-      window.__badgeError = `${error.message} effect=${effect.name}`;
+    if (liveActive && liveCtrl) {
+      liveCtrl.update(now, dt, rig.rotation.y, rig.rotation.x);
+      effect = { name: "live", index: liveCtrl.sim.current, mode: "live", dark: liveCtrl.sim.sleeping, turns: 0 };
+      try {
+        liveCtrl.drawTo512(screenContext, baked, now);
+        texture.needsUpdate = true;
+      } catch (error) {
+        window.__badgeError = `${error.message} effect=live`;
+      }
+    } else if (activeBeat === 6 && liveCtrl) {
+      // Preserve last live firmware frame while paused on Beat 07 intro so re-entering never flashes
+      effect = { name: "live-paused", index: liveCtrl.sim.current, mode: "live", dark: liveCtrl.sim.sleeping, turns: 0 };
+      try {
+        liveCtrl.drawTo512(screenContext, baked, now);
+        texture.needsUpdate = true;
+      } catch (error) {
+        window.__badgeError = `${error.message} effect=live-paused`;
+      }
+    } else {
+      effect = effectAt(shown, playing ? clock : 0, placeTurnRad / (Math.PI * 2));
+      try {
+        paintScreen(screenContext, effect);
+        texture.needsUpdate = true;
+      } catch (error) {
+        window.__badgeError = `${error.message} effect=${effect.name}`;
+      }
     }
     renderer.render(scene, camera);
 
     const settling =
+      liveActive ||
       isDragging ||
+      Boolean(presetTarget) ||
       returningToScroll ||
+      Math.abs(placeTurnRad) > 0.0008 ||
       Math.abs(target - shown) > 0.0005 ||
       Math.abs(velYaw) > 0.0003 ||
       Math.abs(velPitch) > 0.0003 ||
@@ -708,29 +1000,40 @@ function setupStage() {
 }
 
 function beatIndexAt(orbit) {
-  if (orbit < 0.30) return 0;
-  if (orbit < 0.50) return 1;
-  if (orbit < 0.68) return 2;
-  if (orbit < 0.85) return 3;
-  return 4;
+  if (orbit < 0.24) return 0;
+  if (orbit < 0.37) return 1;
+  if (orbit < 0.50) return 2;
+  if (orbit < 0.63) return 3;
+  if (orbit < 0.75) return 4;
+  if (orbit < 0.87) return 5;
+  return 6;
 }
 
-// Gentle 3/4 hardware reveal on Beat 0 to showcase CNC aluminium bezel & side keys,
-// settling face-on for crisp 1:1 firmware transition inspection.
+// Gentle 3/4 hardware reveal on Beat 0, face-on for crisp 1:1 firmware transition inspection,
+// subtle right tilt on Beat 5 (Radar) to show acoustic ports & USB plug, settling clean face-on
+// on Beat 6 ("百闻不如一见") ready for seamless in-place interaction.
 function hardwareAngleAt(orbit) {
-  if (orbit < 0.12) return { x: 0, y: 0 };
-  if (orbit < 0.30) {
-    const t = (orbit - 0.12) / 0.18;
+  if (orbit < 0.09) return { x: 0, y: 0 };
+  if (orbit < 0.24) {
+    const t = (orbit - 0.09) / 0.15;
     const arc = Math.sin(t * Math.PI);
     return { x: -0.08 * arc, y: 0.36 * arc };
   }
-  if (orbit < 0.85) {
-    const t = (orbit - 0.30) / 0.55;
+  if (orbit < 0.63) {
+    const t = (orbit - 0.24) / 0.39;
     return { x: 0.02 * Math.sin(t * Math.PI * 2), y: 0.06 * Math.sin(t * Math.PI * 2) };
   }
-  const t = clamp01((orbit - 0.85) / 0.15);
-  const arc = Math.sin(t * Math.PI);
-  return { x: 0.05 * arc, y: -0.16 * arc };
+  if (orbit < 0.75) {
+    const t = clamp01((orbit - 0.63) / 0.12);
+    const arc = Math.sin(t * Math.PI);
+    return { x: 0.05 * arc, y: -0.16 * arc };
+  }
+  if (orbit < 0.87) {
+    const t = clamp01((orbit - 0.75) / 0.12);
+    const arc = Math.sin(t * Math.PI);
+    return { x: 0.06 * arc, y: 0.26 * arc };
+  }
+  return { x: 0, y: 0 };
 }
 
 function showStatus(status, text) {
@@ -742,7 +1045,7 @@ function showStatus(status, text) {
 // Firmware ease: smoothstep on 0..255, rounded. picture_animation.h.
 function easeUnit(t) {
   const x = Math.min(255, Math.max(0, t * 255));
-  return ((x * x * (765 - 2 * x) + 32512) / 65025) / 255;
+  return Math.floor((x * x * (765 - 2 * x) + 32512) / 65025) / 255;
 }
 
 // Fade is a brightness dip, not a crossfade. 130ms down, swap at black, 170ms up.
@@ -752,13 +1055,11 @@ function fadeBrightness(t) {
   return easeUnit((t - out) / (1 - out));
 }
 
-function effectAt(orbit, clock) {
-  // The device turns once in about 24s. Hero & spin beat turn slightly faster so motion and pause control stay clear.
-  const heroTurn = clock > 0 && orbit < 0.12 ? (clock % 14) / 14 : 0;
+function effectAt(orbit, clock, smoothHeroTurns = 0) {
   const hold = (name, index, turns = 0) => ({ name, index, turns, brightness: 1, dark: false, mode: "still" });
-  if (orbit < 0.30) return hold("place", 0, heroTurn);
-  if (orbit < 0.45) {
-    const t = clamp01((orbit - 0.30) / 0.15);
+  if (orbit < 0.24) return hold("place", 0, smoothHeroTurns);
+  if (orbit < 0.34) {
+    const t = clamp01((orbit - 0.24) / 0.10);
     const brightness = fadeBrightness(t);
     return {
       name: "fade",
@@ -771,9 +1072,9 @@ function effectAt(orbit, clock) {
       turns: 0,
     };
   }
-  if (orbit < 0.50) return hold("fade", 1);
-  if (orbit < 0.65) {
-    const t = clamp01((orbit - 0.50) / 0.15);
+  if (orbit < 0.37) return hold("fade", 1);
+  if (orbit < 0.47) {
+    const t = clamp01((orbit - 0.37) / 0.10);
     return {
       name: "slide",
       index: 1,
@@ -785,9 +1086,9 @@ function effectAt(orbit, clock) {
       turns: 0,
     };
   }
-  if (orbit < 0.68) return hold("slide", 2);
-  if (orbit < 0.82) {
-    const t = clamp01((orbit - 0.68) / 0.14);
+  if (orbit < 0.50) return hold("slide", 2);
+  if (orbit < 0.60) {
+    const t = clamp01((orbit - 0.50) / 0.10);
     return {
       name: "ripple",
       index: 2,
@@ -799,10 +1100,32 @@ function effectAt(orbit, clock) {
       turns: 0,
     };
   }
-  if (orbit < 0.85) return hold("ripple", 3);
-  const spinScroll = clamp01((orbit - 0.85) / 0.15) * 0.25;
-  const spinIdle = clock > 0 ? (clock % 24) / 24 : 0;
-  return hold("spin", 3, spinScroll + spinIdle);
+  if (orbit < 0.63) return hold("ripple", 3);
+  if (orbit < 0.75) {
+    const spinScroll = clamp01((orbit - 0.63) / 0.12) * 0.25;
+    const spinIdle = clock > 0 ? (clock % 24) / 24 : 0;
+    return hold("spin", 3, spinScroll + spinIdle);
+  }
+  if (orbit < 0.87) {
+    return {
+      name: "radar",
+      index: 0,
+      mode: "radar",
+      phase: clock > 0 ? (clock % 3.2) / 3.2 : 0.35,
+      brightness: 1,
+      dark: false,
+      turns: 0,
+    };
+  }
+  return {
+    name: "live-ready",
+    index: 0,
+    mode: "live-ready",
+    phase: clock > 0 ? (clock % 3.2) / 3.2 : 0.25,
+    brightness: 1,
+    dark: false,
+    turns: 0,
+  };
 }
 
 function paintScreen(context, effect) {
@@ -824,8 +1147,142 @@ function paintScreen(context, effect) {
     drawRipple(context, current, next, effect.radius);
     return;
   }
+  if (effect.mode === "radar") {
+    drawRadarBeat(context, current, effect.phase);
+    return;
+  }
+  if (effect.mode === "live-ready") {
+    if (current) context.drawImage(current, 0, 0, 512, 512);
+    // Subtle cyan top standby rim hinting the badge is live and ready to interact
+    const pulse = 0.28 + 0.34 * ((Math.sin(effect.phase * Math.PI * 2) + 1) * 0.5);
+    context.save();
+    context.globalCompositeOperation = "lighter";
+    context.strokeStyle = `rgba(56,217,255,${pulse.toFixed(3)})`;
+    context.lineWidth = 5;
+    context.lineCap = "round";
+    context.shadowColor = "#38D9FF";
+    context.shadowBlur = 14;
+    context.beginPath();
+    context.arc(256, 256, 250, -Math.PI / 2 - 0.22, -Math.PI / 2 + 0.22);
+    context.stroke();
+    context.restore();
+    return;
+  }
   if (effect.turns) drawRotated(context, current, effect.turns);
   else if (current) context.drawImage(current, 0, 0);
+}
+
+// Lightweight Lv.3 Soul Sync encounter preview for Hero Beat 06 (keeps full simulator lazy-loaded)
+function drawRadarBeat(ctx, image, phase) {
+  if (image) ctx.drawImage(image, 0, 0, 512, 512);
+  ctx.save();
+  ctx.scale(512 / 466, 512 / 466);
+
+  // Expanding additive aurora resonance rings
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  const waves = [0, 0.24, 0.48];
+  waves.forEach((delay, idx) => {
+    const wt = (phase - delay + 1) % 1;
+    if (wt > 0.65) return;
+    const prog = wt / 0.65;
+    const ease = 1 - Math.pow(1 - prog, 3);
+    const r = 40 + ease * 188;
+    const alpha = (1 - ease) * 0.72;
+    ctx.strokeStyle = idx === 1 ? `rgba(255,213,67,${alpha.toFixed(3)})` : `rgba(56,217,255,${alpha.toFixed(3)})`;
+    ctx.lineWidth = 9;
+    ctx.shadowColor = idx === 1 ? "#FFD543" : "#38D9FF";
+    ctx.shadowBlur = 16;
+    ctx.beginPath();
+    ctx.arc(233, 233, r, 0, Math.PI * 2);
+    ctx.stroke();
+  });
+
+  // Perimeter dual-tone aurora halo
+  const breathe = 0.68 + 0.28 * Math.sin(phase * Math.PI * 2);
+  const rim = ctx.createLinearGradient(40, 40, 426, 426);
+  rim.addColorStop(0, `rgba(56,217,255,${breathe.toFixed(3)})`);
+  rim.addColorStop(1, `rgba(255,213,67,${breathe.toFixed(3)})`);
+  ctx.strokeStyle = rim;
+  ctx.lineWidth = 12;
+  ctx.shadowColor = "#38D9FF";
+  ctx.shadowBlur = 20;
+  ctx.beginPath();
+  ctx.arc(233, 233, 224, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  // Top frosted status pill
+  const mono = '"SF Mono", ui-monospace, Menlo, monospace';
+  ctx.beginPath();
+  ctx.roundRect(126, 32, 214, 30, 15);
+  ctx.fillStyle = "rgba(9,16,28,0.84)";
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = "rgba(56,217,255,0.75)";
+  ctx.stroke();
+  for (let d = 0; d < 3; d += 1) {
+    const dx = 144 + d * 10;
+    const r = d === 0 ? 4.5 : 3.5;
+    ctx.fillStyle = d === 0 ? "#38D9FF" : "#FFD543";
+    ctx.beginPath();
+    ctx.moveTo(dx, 47 - r);
+    ctx.lineTo(dx + r, 47);
+    ctx.lineTo(dx, 47 + r);
+    ctx.lineTo(dx - r, 47);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.fillStyle = "#FFFFFF";
+  ctx.font = `700 12px ${mono}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("SOUL SYNC", 236, 47);
+
+  // Bottom frosted glass encounter card
+  ctx.beginPath();
+  ctx.roundRect(82, 288, 302, 116, 24);
+  ctx.fillStyle = "rgba(9,16,28,0.88)";
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = "rgba(56,217,255,0.72)";
+  ctx.stroke();
+
+  ctx.fillStyle = "#FFD543";
+  ctx.fillRect(197, 294, 72, 3);
+
+  ctx.beginPath();
+  ctx.roundRect(300, 303, 68, 30, 15);
+  ctx.fillStyle = "rgba(56,217,255,0.28)";
+  ctx.fill();
+  ctx.strokeStyle = "#38D9FF";
+  ctx.stroke();
+
+  ctx.fillStyle = "#FFFFFF";
+  ctx.font = `700 17px ${mono}`;
+  ctx.textAlign = "center";
+  ctx.fillText("96%", 334, 319);
+
+  ctx.textAlign = "left";
+  ctx.font = `700 17px ${mono}`;
+  ctx.fillText("ENDFIELD +2", 102, 319);
+
+  ctx.fillStyle = "rgba(56,217,255,0.25)";
+  ctx.fillRect(102, 339, 262, 1);
+
+  ctx.fillStyle = "#FFD543";
+  ctx.font = `700 15px ${mono}`;
+  ctx.fillText("TAG SYNC: Endmin", 102, 358);
+
+  ctx.fillStyle = "#8DA6C5";
+  ctx.font = `600 11px ${mono}`;
+  ctx.fillText("+ARKNIGHTS  NEARBY -47dBm", 102, 383);
+
+  ctx.fillStyle = "#FFD543";
+  ctx.textAlign = "right";
+  ctx.fillText("KEEP #4", 364, 383);
+
+  ctx.restore();
 }
 
 function bakedImage(index) {

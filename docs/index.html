@@ -7,7 +7,7 @@
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
-  <meta name="description" content="面向 Waveshare ESP32-S3-Touch-AMOLED-1.75C 的 USB 图片徽章。浏览器本地裁切，Web Serial 直连写入，原生黑场淡变、水平推入、径向涟漪与缓慢旋转。">
+  <meta name="description" content="面向 Waveshare ESP32-S3-Touch-AMOLED-1.75C 的 USB 图片徽章。浏览器本地裁切直连写入，原生切换与静置动效，支持离线 BLE 二游同好发现雷达、80 MHz 息屏后台待机与 ES8311 音效包。">
   <title>USB 图片徽章</title>
   <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="assets/site.css">
@@ -30,12 +30,12 @@
           <span>菜单</span>
         </button>
         <ul id="site-menu" class="site-menu" popover="auto">
-          <li><a href="#place">放图</a></li>
           <li><a href="#fade">动效</a></li>
+          <li><a href="#radar-beat">同好雷达</a></li>
+          <li><a href="#try-live">实机模拟</a></li>
           <li><a href="#highlights">亮点</a></li>
           <li><a href="#console">控制台</a></li>
           <li><a href="#specs">规格</a></li>
-          <li><a href="#notes">细节</a></li>
         </ul>
       </nav>
       <a class="nav-cta" href="console/">打开控制台</a>
@@ -48,23 +48,23 @@
         <div class="veil" aria-hidden="true"></div>
 
         <div class="hero-copy">
-          <p class="eyebrow">ESP32-S3 · 1.75 英寸圆形 AMOLED · Web Serial</p>
+          <p class="eyebrow">ESP32-S3 · 1.75 英寸圆形 AMOLED · BLE 同好雷达 · ES8311 音效</p>
           <h1>USB 图片徽章</h1>
           <p class="tagline">把喜欢的画面，点亮在掌心圆屏。</p>
-          <p class="hero-sub">浏览器本地裁切，USB 直连写入。离机独立轮播，四种原生切换动效。</p>
+          <p class="hero-sub">浏览器本地裁切直连写入，离线 BLE 二游同好发现与声光共振。</p>
           <div class="hero-actions">
             <a class="pill" href="console/">打开控制台</a>
-            <a class="link" href="#fade">观看屏显演示 ›</a>
+            <a class="link" href="#try-live">百闻不如一见 · 3D 实机模拟 ›</a>
           </div>
         </div>
 
         <div class="cinema-layout">
           <div class="stage">
-            <div class="stage-frame">
+            <div class="stage-frame" data-cursor="grab">
               <div class="stage-glow" aria-hidden="true"></div>
               <div class="stage-shadow" aria-hidden="true"></div>
               <div class="stage-view">
-                <canvas id="badge-stage" aria-label="圆形屏幕上正在演示换图。图来自明日方舟：终末地。"></canvas>
+                <canvas id="badge-stage" aria-label="圆形屏幕上正在演示换图、同好雷达与可交互实机模拟。演示图来自明日方舟：终末地。"></canvas>
                 <picture class="stage-fallback-picture">
                   <source srcset="assets/demo/01.webp" type="image/webp">
                   <img class="stage-fallback" src="assets/demo/01.jpg" alt="圆屏上的演示图：明日方舟终末地的角色肖像。三维模型未能载入时仍显示这张图。" width="1024" height="1024" fetchpriority="high">
@@ -74,36 +74,101 @@
             <p id="stage-status" class="status is-quiet" role="status">正在把演示图放到圆屏上。</p>
           </div>
 
-          <div class="cinema-copy" aria-hidden="true">
-            <div class="cap-card cap-place is-active" data-cap="0">
-              <p class="cap-eyebrow">01 / 05 · 静态显示</p>
+          <div class="cinema-copy">
+            <div class="cap-card cap-place is-active" data-cap="0" aria-hidden="true">
+              <p class="cap-eyebrow">01 / 07 · 静态显示</p>
               <p class="cap-title">裁成正圆，点亮即呈现。</p>
-              <p class="cap-body">466×466 圆形 AMOLED 屏幕与 CNC 铝合金外框贴合，浏览器本地裁切编码，写入后即刻停留在掌心。</p>
-              <p class="cap-meta"><span>466 × 466 px</span><span>JPEG 0.85</span></p>
+              <p class="cap-body">466×466 圆形 AMOLED 与 CNC 铝合金外框、物理侧键及声学开孔精密贴合，浏览器本地裁切编码，写入即停留掌心。</p>
+              <p class="cap-meta"><span>466 × 466 px</span><span>CNC 机身与声学孔</span></p>
             </div>
-            <div class="cap-card cap-fade" data-cap="1">
-              <p class="cap-eyebrow">02 / 05 · 黑场淡变</p>
+            <div class="cap-card cap-fade" data-cap="1" aria-hidden="true">
+              <p class="cap-eyebrow">02 / 07 · 黑场淡变</p>
               <p class="cap-title">先落入纯黑，再柔和亮起。</p>
               <p class="cap-body">亮度先平稳收到纯黑，在黑场中完成换图，再重新点亮。两张画面绝不重叠发灰，也是设备的默认切换方式。</p>
               <p class="cap-meta"><span>130 ms 暗下</span><span>170 ms 亮起</span></p>
             </div>
-            <div class="cap-card cap-slide" data-cap="2">
-              <p class="cap-eyebrow">03 / 05 · 水平推入</p>
+            <div class="cap-card cap-slide" data-cap="2" aria-hidden="true">
+              <p class="cap-eyebrow">03 / 07 · 水平推入</p>
               <p class="cap-title">硬边推进，干脆利落。</p>
               <p class="cap-body">旧画面向左滑出，新画面从右侧平滑推入，接缝清晰锐利，完整过渡约 300 毫秒。</p>
               <p class="cap-meta"><span>约 300 ms</span><span>Smoothstep 缓动</span></p>
             </div>
-            <div class="cap-card cap-ripple" data-cap="3">
-              <p class="cap-eyebrow">04 / 05 · 径向涟漪</p>
+            <div class="cap-card cap-ripple" data-cap="3" aria-hidden="true">
+              <p class="cap-eyebrow">04 / 07 · 径向涟漪</p>
               <p class="cap-title">从圆心扩开的一道涟漪。</p>
               <p class="cap-body">新画面自屏幕中心向外涌现，边界清晰，内侧微亮、外侧微暗，以更低开销呈现层次感。</p>
               <p class="cap-meta"><span>约 400 ms</span><span>内外双环明暗边</span></p>
             </div>
-            <div class="cap-card cap-spin" data-cap="4">
-              <p class="cap-eyebrow">05 / 05 · 静置动效</p>
+            <div class="cap-card cap-spin" data-cap="4" aria-hidden="true">
+              <p class="cap-eyebrow">05 / 07 · 静置动效</p>
               <p class="cap-title">放着，它也会慢慢转动。</p>
               <p class="cap-body">默认顺时针约 24 秒一圈；也可设为关闭静止、每 7.5 秒微移防烧屏，或随内置 IMU 跟随设备重力朝向。</p>
               <p class="cap-meta"><span>24 s / 圈</span><span>像素微移 · 重力朝向</span></p>
+            </div>
+            <div class="cap-card cap-radar" data-cap="5" aria-hidden="true">
+              <p class="cap-eyebrow">06 / 07 · 同好雷达</p>
+              <p class="cap-title">离线相遇，光环先一步亮起。</p>
+              <p class="cap-body">无网无账号纯 BLE 广播匹配 24 项二游标签与 4 组本命暗号。擦肩即泛起 Lv.1–Lv.3 极光共振与实时雷达表盘，支持息屏后台待机与 ES8311 自定义音效。</p>
+              <p class="cap-meta"><span>Lv.1–Lv.3 极光</span><span>三振出局 · 白名单</span><span>ES8311 音效</span></p>
+            </div>
+            <div class="cap-card cap-live" data-cap="6" id="cap-live" inert>
+              <div class="live-stack">
+                <div class="live-intro" id="live-intro">
+                  <p class="cap-eyebrow">07 / 07 · 百闻不如一见</p>
+                  <p class="cap-title">亲自点亮，上手体验。</p>
+                  <p class="cap-body">无需离开当前舞台。启动后，左侧 3D 徽章将原地保持不动并切入完整固件交互——直接点圆屏与物理侧键操作全部 6 页毛玻璃菜单、切图动效与同好雷达，也可按住拖动 360° 查看机身。</p>
+                  <p class="cap-meta"><span>点屏 &amp; 物理侧键</span><span>360° 自由拖动</span><span>6 页真实菜单</span></p>
+                  <div class="live-intro-actions">
+                    <button type="button" class="pill live-enter-btn" id="live-enter-btn">百闻不如一见 · 开启实机交互</button>
+                    <span class="live-enter-hint">原地弹出操控窗 · 按需加载，不访问串口</span>
+                  </div>
+                </div>
+
+                <div class="live-console" id="live-console" inert>
+                  <div class="live-console-head">
+                    <div>
+                      <p class="live-console-kicker">实机固件已接管 · 07 / 07</p>
+                      <p class="live-console-sub">UID <code>EF0E79CF</code> · 点屏 / 点侧键 / 拖机身</p>
+                    </div>
+                    <button type="button" class="live-exit-btn" data-live-action="exit">退出体验</button>
+                  </div>
+
+                  <p class="live-status" id="live-status" role="status" aria-live="polite">实机模式已接管 · 轻触圆屏切图，点右侧下键进 6 页菜单</p>
+
+                  <div class="live-controls-bar">
+                    <div class="live-mode-seg" role="group" aria-label="交互方式">
+                      <button type="button" class="live-seg-btn is-active" data-live-mode="hybrid" aria-pressed="true">点屏 + 旋转</button>
+                      <button type="button" class="live-seg-btn" data-live-mode="swipe" aria-pressed="false">屏面滑屏</button>
+                    </div>
+                    <div class="live-views" role="group" aria-label="快捷视角">
+                      <button type="button" class="live-view-btn" data-live-view="front">正面</button>
+                      <button type="button" class="live-view-btn" data-live-view="keys">侧键</button>
+                      <button type="button" class="live-view-btn" data-live-view="ports">声学孔</button>
+                      <button type="button" class="live-view-btn" data-live-view="back">背面</button>
+                    </div>
+                  </div>
+
+                  <dl class="live-telemetry">
+                    <div><dt>界面</dt><dd data-live-stat="view">图片 1/4</dd></div>
+                    <div><dt>动效</dt><dd data-live-stat="fx">黑场淡变 · 缓慢旋转</dd></div>
+                    <div><dt>雷达</dt><dd data-live-stat="radar">完整卡片</dd></div>
+                    <div><dt>音效</dt><dd data-live-stat="sfx">默认静音</dd></div>
+                  </dl>
+
+                  <div class="live-btn-grid">
+                    <button type="button" class="live-btn" data-live-action="boot">BOOT 菜单</button>
+                    <button type="button" class="live-btn" data-live-action="power">POWER 熄屏</button>
+                    <button type="button" class="live-btn" data-live-action="prev">上一张</button>
+                    <button type="button" class="live-btn" data-live-action="next">下一张</button>
+                    <button type="button" class="live-btn live-btn-primary live-btn-wide" data-live-action="encounter">触发同好相遇（Lv.1 → Lv.2 → Lv.3）</button>
+                    <button type="button" class="live-btn" data-live-action="scope">实时雷达表盘</button>
+                    <button type="button" class="live-btn" data-live-action="toggle-sfx" aria-pressed="false">ES8311 钟声</button>
+                    <button type="button" class="live-btn" data-live-action="strike-test">同人三振实测</button>
+                    <button type="button" class="live-btn" data-live-action="whitelist" aria-pressed="false">白名单 (0/3)</button>
+                    <button type="button" class="live-btn live-btn-wide" data-live-action="gravity" aria-pressed="false">IMU 重力跟随（倾斜 3D 模型试试）</button>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -116,11 +181,16 @@
               <button type="button" class="chapter-pill" data-beat="2">推入</button>
               <button type="button" class="chapter-pill" data-beat="3">涟漪</button>
               <button type="button" class="chapter-pill" data-beat="4">转动</button>
+              <button type="button" class="chapter-pill" data-beat="5">雷达</button>
+              <button type="button" class="chapter-pill" data-beat="6">实机</button>
             </div>
             <div class="cinema-progress" aria-hidden="true"><span class="cinema-progress-bar"></span></div>
           </div>
           <div class="foot-controls">
-            <p class="drag-hint" id="stage-drag-hint">拖动徽章可 360° 翻转查看 · 滚动浏览切图动效</p>
+            <div class="foot-row">
+              <p class="drag-hint" id="stage-drag-hint">拖动徽章可 360° 翻转查看机身与声学开孔 · 滚动浏览演示</p>
+              <button type="button" class="motion-toggle" id="stage-motion-toggle">暂停演示动画</button>
+            </div>
             <p class="demo-credit">演示图来自《明日方舟：终末地》，© HYPERGRYPH / GRYPHLINE</p>
           </div>
         </div>
@@ -131,7 +201,7 @@
           <div class="beat-inner">
             <p class="beat-kicker">01 · 静态显示</p>
             <h2>先放上一张图。</h2>
-            <p>圆屏里是一张《明日方舟：终末地》的宣传图。裁成 466×466 正圆后直接呈现于这块 AMOLED 屏上。向下滚动，逐段预览固件内置的每一种切换动效。</p>
+            <p>圆屏里是一张《明日方舟：终末地》的宣传图。裁成 466×466 正圆后直接呈现于这块 AMOLED 屏上。向下滚动，逐段预览固件内置的每一种切换动效与同好雷达。</p>
             <img class="beat-still" src="assets/demo/01.jpg" alt="圆屏上的第一张演示图，是一张角色肖像。" width="1024" height="1024" loading="lazy">
           </div>
         </article>
@@ -167,6 +237,21 @@
             <img class="beat-still is-turned" src="assets/demo/04.jpg" alt="第四张演示图顺时针转过一个角度后的样子。" width="1024" height="1024" loading="lazy">
           </div>
         </article>
+        <article class="beat" id="radar-beat" data-beat-index="5">
+          <div class="beat-inner">
+            <p class="beat-kicker">06 · 离线同好雷达</p>
+            <h2>离线相遇，光环先一步亮起。</h2>
+            <p>无需 Wi-Fi、手机或账号，通过低功耗 BLE 广播匹配 24 项热门二游标签与 4 组本命暗号。擦肩即在圆屏泛起 Lv.1–Lv.3 极光共振与实时雷达表盘，并支持 ES8311 音效。</p>
+            <img class="beat-still" src="assets/demo/01.jpg" alt="圆屏边缘泛起同好相遇极光光环的演示图。" width="1024" height="1024" loading="lazy">
+          </div>
+        </article>
+        <article class="beat beat-live" id="try-live" data-beat-index="6">
+          <div class="beat-inner">
+            <p class="beat-kicker">07 · 百闻不如一见</p>
+            <h2>亲自点亮，上手体验。</h2>
+            <p>点击开启完整固件 3D 实机交互模式，直接在圆屏上体验 6 页毛玻璃内置菜单、实时雷达表盘、同好极光共振、三振出局与白名单、以及 360° 自由拖动机身。</p>
+          </div>
+        </article>
       </div>
     </section>
 
@@ -174,16 +259,16 @@
       <div class="band-inner">
         <div class="section-head reveal">
           <p class="section-eyebrow">核心亮点</p>
-          <h2 id="highlights-title">专为随身圆屏打磨。</h2>
+          <h2 id="highlights-title">为随身圆屏与离线相遇打磨。</h2>
         </div>
 
         <div class="bento">
           <article class="bento-card bento-hero reveal">
             <div class="bento-copy">
-              <p class="bento-eyebrow">显示</p>
+              <p class="bento-eyebrow">显示与机身</p>
               <p class="bento-stat">466×466</p>
               <h3>1.75 英寸圆形 AMOLED 触控屏</h3>
-              <p>适配 Waveshare ESP32-S3-Touch-AMOLED-1.75C。黑场像素彻底熄灭，画面饱满锐利，支持直接触屏切图与轻点唤醒。</p>
+              <p>适配 Waveshare ESP32-S3-Touch-AMOLED-1.75C。黑场像素彻底熄灭，触屏切图与 6 页毛玻璃内置菜单一指即达，配合 CNC 铝合金机身与物理侧键。</p>
             </div>
             <div class="bento-visual" aria-hidden="true">
               <div class="mini-badge">
@@ -195,43 +280,57 @@
             </div>
           </article>
 
-          <article class="bento-card reveal">
-            <p class="bento-eyebrow">直连</p>
-            <p class="bento-stat-sm">USB-C</p>
-            <h3>打开浏览器就能连</h3>
-            <p>通过桌面 Chromium 或 Firefox 151+ 的 Web Serial 直连 115200 baud 串口。不需要驱动、Python 服务、PWA 或本机助手。</p>
+          <article class="bento-card bento-radar reveal">
+            <p class="bento-eyebrow">离线同好雷达</p>
+            <p class="bento-stat-sm">24+4 <em>标签与暗号</em></p>
+            <h3>擦肩即知，无需联网与账号</h3>
+            <p>支持原神、明日方舟、终末地、鸣潮等 24 项二游多选与 4 组自定义本命暗号。命中即在圆屏触发 Lv.1–Lv.3 极光共振或切入实时雷达表盘。</p>
           </article>
 
           <article class="bento-card reveal">
-            <p class="bento-eyebrow">隐私与校验</p>
-            <p class="bento-stat-sm">0 <em>云端上传</em></p>
-            <h3>全程本机处理与校验</h3>
-            <p>裁切、0.85 质量 JPEG 编码与传输 CRC 均在浏览器内完成。固件先在临时文件完成校验并成功解码，再原子切换，绝不覆盖损坏原图。</p>
+            <p class="bento-eyebrow">防打扰与白名单</p>
+            <p class="bento-stat-sm">3 <em>次自动静音</em></p>
+            <h3>熟悉的人不天天打扰</h3>
+            <p>基于芯片 eFuse 派生稳定 UID，同一人一直在场不重弹；默认「三振出局」累计 3 次相遇后自动静音，也可随时一键加入白名单永久保留提醒。</p>
           </article>
 
           <article class="bento-card reveal">
+            <p class="bento-eyebrow">ES8311 音效包</p>
+            <p class="bento-stat-sm">16 <em>槽位 · 默认静音</em></p>
+            <h3>兼容第三方音效包，开箱零底噪</h3>
+            <p>扬声器默认关闭且静音态零功放底噪；开启后内置晶体钟声，更支持直接拖入第三方 .zip 音效包或单条音频，浏览器本地编码为 16 kHz IMA-ADPCM 按游戏绑定。</p>
+          </article>
+
+          <article class="bento-card reveal">
+            <p class="bento-eyebrow">双模式续航</p>
+            <p class="bento-stat-sm">80 <em>MHz 待机</em></p>
+            <h3>亮屏常态与息屏后台雷达</h3>
+            <p>电池息屏可降频至 80 MHz 维持低占空比后台扫描，发现同好再瞬间亮屏共振，电量 ≤ 15% 自动 AXP2101 关机保护；亦可保持经典一触彻底关机。</p>
+          </article>
+
+          <article class="bento-card bento-half reveal">
+            <p class="bento-eyebrow">纯静态 5 工作区控制台</p>
+            <h3>Web Serial 与 Android WebUSB 直连</h3>
+            <p>桌面 Chromium、Firefox 151+ 与 Android Chrome 均可直接连接。图库裁切、同好雷达、雷达音效、设备显示与固件更新分栏治理，全程本机处理零云端上传，先落临时文件校验解码再原子替换。</p>
+          </article>
+
+          <article class="bento-card bento-half reveal">
             <p class="bento-eyebrow">转场与静置</p>
-            <h3>四种切图，四种静置姿态</h3>
-            <p>切图支持直接切换、黑场淡变、水平推入与径向涟漪；静置支持关闭、每 7.5 秒微移防烧屏、24 秒慢转与 IMU 重力朝向。</p>
-          </article>
-
-          <article class="bento-card reveal">
-            <p class="bento-eyebrow">离机运行</p>
-            <h3>拔线即走，独立轮播</h3>
-            <p>顺序与随机袋轮播均由固件独立执行，关闭网页或拔掉 USB 仍继续工作。电池模式通过 AXP2101 软件关机，USB 熄屏保持串口在线。</p>
+            <h3>四种切图动效，四种静置姿态</h3>
+            <p>切图支持直接切换、黑场淡变、水平推入与径向涟漪；静置支持关闭静止、每 7.5 秒像素微移防烧屏、24 秒缓慢旋转，以及随内置 QMI8658 传感器实时跟随重力朝向。</p>
           </article>
 
           <article class="bento-card bento-wide reveal">
             <div class="bento-copy">
               <p class="bento-eyebrow">固件维护</p>
               <h3>浏览器即可仅写入 APP 分区</h3>
-              <p>可在控制台拉取同源镜像并核验 SHA-256，或选择本机编译的 firmware.bin。严格写入 0x10000 起始、上限 3 MiB 的应用分区，保留 LittleFS 图库与已存设置。</p>
+              <p>可在控制台拉取同源镜像并核验 SHA-256，或选择本机编译的 firmware.bin。严格写入 0x10000 起始、上限 3 MiB 的应用分区，保留 LittleFS 图库、音效库与全部 NVS 雷达白名单配置。</p>
             </div>
             <div class="bento-spec-pills" aria-hidden="true">
               <span>0x10000 起始偏移</span>
               <span>上限 0x300000</span>
               <span>eraseAll = false</span>
-              <span>保留图库与设置</span>
+              <span>保留图库、音效与设置</span>
             </div>
           </article>
         </div>
@@ -241,9 +340,9 @@
     <section class="band" id="console" aria-labelledby="console-title">
       <div class="band-inner band-center">
         <div class="section-head section-head-center reveal">
-          <p class="section-eyebrow">HTTPS Web Serial 控制台</p>
-          <h2 id="console-title">自己的图，在浏览器里裁好就传。</h2>
-          <p class="section-lead">直接在下方试裁样图或选一张自己的照片，拖动构图并实时预览固件切图动效。真正连接硬件时，只有你点击连接并亲自选择串口，网页才会访问设备。</p>
+          <p class="section-eyebrow">5 工作区静态控制台</p>
+          <h2 id="console-title">自己的图、标签与音效，都在浏览器配好就传。</h2>
+          <p class="section-lead">直接在下方试裁样图或选一张自己的照片，拖动构图并实时预览固件切图动效。完整控制台内置「图片与图库」「同好雷达」「雷达音效」「设备与显示」「固件更新」五大工作区，只有你主动选择串口后才会访问设备。</p>
           <div class="section-actions">
             <a class="pill" href="console/">打开完整控制台</a>
             <a class="link" href="https://github.com/electronic-badge-project/electronic-badge">查看源码 ›</a>
@@ -253,7 +352,7 @@
         <div class="studio-window reveal" id="studio-demo" aria-label="交互式网页控制台预览">
           <div class="studio-titlebar">
             <span class="browser-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-            <span class="studio-window-title">图片徽章工作室 · Web Serial 控制台</span>
+            <span class="studio-window-title">图片徽章工作室 · Web Serial / WebUSB 控制台</span>
             <a class="studio-open-btn" href="console/">连接真实设备 ›</a>
           </div>
 
@@ -327,7 +426,7 @@
 
               <div class="inspector-footer">
                 <a class="pill studio-cta" href="console/">在完整控制台中连接写入</a>
-                <p class="inspector-note">图片仅在你的浏览器内存中处理，绝不上传服务器。</p>
+                <p class="inspector-note">图片、雷达暗号与音效包均在浏览器本地处理，绝不上传服务器。</p>
               </div>
             </aside>
           </div>
@@ -348,6 +447,14 @@
             <dd><strong>466×466</strong><span>圆形 AMOLED，浏览器输出 JPEG（质量 0.85）</span></dd>
           </div>
           <div class="spec-item reveal">
+            <dt>离线同好雷达</dt>
+            <dd><strong>BLE 5.0</strong><span>24 项二游标签 + 4 组本命暗号，eFuse 持久化 UID</span></dd>
+          </div>
+          <div class="spec-item reveal">
+            <dt>音频与音效库</dt>
+            <dd><strong>16 <em>kHz</em></strong><span>ES8311 + 16 槽 IMA-ADPCM <code>.bsfx</code>，默认静音</span></dd>
+          </div>
+          <div class="spec-item reveal">
             <dt>PSRAM 帧工作集</dt>
             <dd><strong>2.07 <em>MiB</em></strong><span>5 帧 RGB565 缓冲另加 4 KiB JPEG 解码工作区</span></dd>
           </div>
@@ -356,8 +463,16 @@
             <dd><strong>228–284 <em>ms</em></strong><span>42 张自然照片含读文件、CRC 与 RGB 转换</span></dd>
           </div>
           <div class="spec-item reveal">
+            <dt>息屏后台雷达</dt>
+            <dd><strong>80 <em>MHz</em></strong><span>低占空比后台 BLE 发现，电量 ≤ 15% 自动关机保护</span></dd>
+          </div>
+          <div class="spec-item reveal">
+            <dt>熟悉设备防打扰</dt>
+            <dd><strong>3 <em>次静音</em></strong><span>在场不重弹，默认三振自动静音，可加白名单永久保留</span></dd>
+          </div>
+          <div class="spec-item reveal">
             <dt>APP 刷写边界</dt>
-            <dd><strong>0x10000</strong><span>单 factory 分区上限 3 MiB，无 OTA 自动回滚</span></dd>
+            <dd><strong>0x10000</strong><span>单 factory 分区上限 3 MiB，保留图库与 NVS 配置</span></dd>
           </div>
         </dl>
       </div>
@@ -374,8 +489,24 @@
           <details id="connect">
             <summary>怎么连上，串口权限留在哪？</summary>
             <div class="details-body">
-              <p>在支持 Web Serial 的桌面 Chromium 系浏览器或 Firefox 151+ 中用 HTTPS 打开控制台，接上支持数据传输的 USB 线，点击“连接徽章”。浏览器设备选择器必须由你自己触发，页面不依赖 Python 服务、PWA 或本机助手。</p>
+              <p>在支持 Web Serial 的桌面 Chromium 系浏览器或 Firefox 151+ 中用 HTTPS 打开控制台，也可在 Android Chrome 通过 USB OTG 使用 WebUSB 直连。接上支持数据传输的 USB 线，点击“连接徽章”并亲自确认设备，页面不依赖 Python 服务、PWA 或本机助手。</p>
               <p>Web Serial 权限绑定在 <strong>origin（协议 + 主机名 + 端口）</strong>，而不是项目路径。同一 <code>*.github.io</code> 主机名下的其他仓库页面可能同源并看见已授权的端口。只在信任的站点授权；需要严格隔离时，请部署到独立子域。</p>
+            </div>
+          </details>
+
+          <details id="radar-notes">
+            <summary>离线同好雷达、持久化 UID 与三振出局是如何工作的？</summary>
+            <div class="details-body">
+              <p>设备开启雷达后通过纯离线 BLE 广播（27 字节紧凑帧）交换 24 项二游位掩码与 4 组 24-bit 本命暗号哈希（FNV-1a），命中即按匹配度触发 <strong>Lv.1 信号</strong>、<strong>Lv.2 多项共鸣</strong> 或 <strong>Lv.3 本命同频</strong> 极光特效，并支持在 <code>LIVE SCOPE</code> 实时雷达表盘观察附近同好方位与强弱。</p>
+              <p>每枚徽章从硬件 eFuse MAC 派生固定 32-bit 个人 <code>UID</code>（更新固件不变），用来识别重复熟人：只要对方仍在附近就不会重复弹窗；若与同一位同事或好友反复在每日通勤/办公时再次相遇，默认累计达 <strong>3 次（三振出局）</strong>后自动静音，不再频繁闪烁打扰。对于想一直触发特效的好友，可在控制台一键加入 <strong>白名单（KEEP）</strong>，记录保存在 NVS 中断电不丢。</p>
+            </div>
+          </details>
+
+          <details id="sfx-notes">
+            <summary>ES8311 音效、默认静音与第三方音效包兼容说明</summary>
+            <div class="details-body">
+              <p>板载 ES8311 音频编解码器与扬声器 <strong>出厂默认关闭</strong>，静音或空闲状态下自动关闭功放电源引脚，避免任何底噪或社死风险。开启音效后，无需额外素材即可播放内置 16 kHz 晶体钟声（Lv.1–Lv.3 对应不同和弦）。</p>
+              <p>控制台「雷达音效」工作区支持直接拖入第三方 <code>.zip</code> 兼容音效包（含纯音频压缩包或带 <code>manifest.json</code> 的配音包）以及单个 <code>WAV / MP3 / OGG / M4A</code> 文件。音频全部在浏览器内解码、重采样并压缩为 16 kHz 单声道 IMA-ADPCM <code>.bsfx</code>（16 个槽位，单条上限 128 KiB），可按默认、等级或单个游戏自由绑定。</p>
             </div>
           </details>
 
@@ -388,10 +519,10 @@
           </details>
 
           <details id="power">
-            <summary>睡眠、供电与 AXP2101 关机策略</summary>
+            <summary>睡眠、80 MHz 息屏雷达待机与 AXP2101 关机策略</summary>
             <div class="details-body">
               <p>USB 或 VBUS（含充电器）供电，或电源状态尚未就绪时，睡眠只关闭屏幕和 IMU，USB 串口控制保持在线，轻点触屏即可唤醒。</p>
-              <p>电池供电时，手动执行 SLEEP、触发电池闲置超时，或熄屏后拔线转为电池供电，均会在当前操作结束、手指松开且电源芯片就绪后，请求 AXP2101 软件关机。这不是 ESP32 深度睡眠，也不靠 GPIO3 EXT0 唤醒；关机后长按 POWER 约 2 秒冷启动。电池闲置超时默认关闭（0），重启会清空内存中的 6 条播放历史，已保存的设置保留。实际耗电尚未实测。</p>
+              <p>电池供电时，若未开启息屏后台雷达，手动 SLEEP 或电池闲置超时会在手指松开、PMIC 就绪后请求 AXP2101 软件关机（按住 POWER 约 2 秒冷启动）。若已开启 <strong>息屏后台雷达待机</strong>，熄屏后 CPU 降至 80 MHz 维持低占空比 BLE 后台发现，一旦匹配到同好即瞬时唤醒亮屏展示极光并可发声，电量降至 ≤ 15% 自动切入 PMIC 关机保护；长期收纳时可在菜单 TIMEOUT 页或控制台执行独立的 <code>POWER OFF</code> 彻底断电。</p>
             </div>
           </details>
 
@@ -411,7 +542,7 @@
     <div class="band-inner">
       <div class="footnotes">
         <p><sup>1</sup> 实测数据来自 42 张已保存自然照片样本（读文件、CRC 校验、TJpgDec 解码与 RGB 转换约 228–284 ms，含显示确认约 301–356 ms），随图片与存储状态变化，非跨设备承诺。</p>
-        <p><sup>2</sup> 演示图来自《明日方舟：终末地》宣传图，© HYPERGRYPH / GRYPHLINE，仅用于演示圆屏切换动效，不属于本项目素材。所有个人图片均在浏览器本地准备，不上传服务器。</p>
+        <p><sup>2</sup> 演示图来自《明日方舟：终末地》宣传图，© HYPERGRYPH / GRYPHLINE，仅用于演示圆屏切换动效，不属于本项目素材。所有个人图片、雷达配置与音效包均在浏览器本地准备，不上传服务器。</p>
       </div>
       <nav class="footer-nav" aria-label="页脚导航">
         <div>
@@ -422,6 +553,8 @@
             <li><a href="#slide">水平推入</a></li>
             <li><a href="#ripple">径向涟漪</a></li>
             <li><a href="#spin">静置转动</a></li>
+            <li><a href="#radar-beat">同好雷达</a></li>
+            <li><a href="#try-live">百闻不如一见 · 实机</a></li>
           </ul>
         </div>
         <div>
@@ -437,8 +570,10 @@
           <p class="footer-label">技术说明</p>
           <ul>
             <li><a href="#connect">串口与权限边界</a></li>
+            <li><a href="#radar-notes">同好雷达与三振出局</a></li>
+            <li><a href="#sfx-notes">ES8311 与第三方音效包</a></li>
             <li><a href="#decode">JPEG 编码与解码</a></li>
-            <li><a href="#power">供电与 AXP2101 关机</a></li>
+            <li><a href="#power">供电与息屏雷达待机</a></li>
             <li><a href="#firmware">APP 固件更新</a></li>
           </ul>
         </div>
@@ -452,7 +587,7 @@
       </nav>
       <div class="footer-bottom">
         <p class="legal">USB 图片徽章 · 面向 Waveshare ESP32-S3-Touch-AMOLED-1.75C</p>
-        <p class="legal">纯静态 HTTPS Web Serial · 无需后端</p>
+        <p class="legal">纯静态 HTTPS Web Serial / WebUSB · 无需后端</p>
       </div>
     </div>
   </footer>
