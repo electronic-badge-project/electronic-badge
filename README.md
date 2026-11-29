@@ -1,4 +1,4 @@
-[![Picture Badge · USB 图片徽章，银色圆屏里是一幅海上日落](docs/assets/readme/cover.svg)](https://badge.oceansudo.com/)
+[![电子吧唧，银色圆屏里是一幅海上日落](docs/assets/readme/cover.svg)](https://badge.oceansudo.com/)
 
 <div align="center">
 
@@ -6,9 +6,9 @@
 
 </div>
 
-# 一枚可以换图的徽章
+# 电子吧唧
 
-今天戴喜欢的角色，明天换成自己拍的晚霞。Picture Badge 把一块 **Waveshare ESP32-S3-Touch-AMOLED-1.75C** 圆屏开发板变成图片徽章：在浏览器里裁好图，用 USB 传过去，接上电池就能带走。照片存在徽章里，关掉网页也能继续播放。
+今天戴喜欢的角色，明天换成自己拍的晚霞。这个项目把一块 **Waveshare ESP32-S3-Touch-AMOLED-1.75C** 圆屏开发板变成一枚可以换图的徽章。在浏览器里裁好图，用 USB 传过去，接上电池就能带走。照片存在徽章里，关掉网页也能继续播放。
 
 如果朋友也做了一枚，试试**同好雷达**。各自选好常玩的游戏，两枚徽章靠近时，遇到相同的选择，圆屏边缘就会亮起一圈光。两枚徽章直接用蓝牙相认，带去展会也不用找 Wi-Fi。
 
@@ -30,7 +30,7 @@
 
 **已经装好固件？** 准备一根能传数据的 USB 线就可以开始。**刚拿到空白开发板？** 先看[首次安装](docs/firmware-guide.md#first-install)。
 
-1. **连接。** 用数据线接上徽章，在电脑的 Chrome 或 Edge 打开[网页控制台](https://badge.oceansudo.com/console/)（或 [GitHub Pages 备用入口](https://electronic-badge-project.github.io/electronic-badge/console/)），点「连接徽章」，选中对应设备。Android Chrome 也可以通过 USB 传图。
+1. **连接。** 用数据线接上徽章，在电脑的 Chrome 或 Edge 打开[电子吧唧控制台](https://badge.oceansudo.com/console/)（或 [GitHub Pages 备用入口](https://electronic-badge-project.github.io/electronic-badge/console/)），点「连接徽章」，选中对应设备。Android Chrome 也可以通过 USB 传图。
 2. **裁图。** 拖入、粘贴或选取一张 JPG、PNG 或 WebP，调整大小和位置。圆框里留下的，就是徽章上会看到的。裁切和编码都在本机完成。
 3. **上传。** 保留「自动选择空槽位」，点「上传到徽章」。等网页读回图片、确认校验通过，再点「断开」。想轮播就多传几张，在播放菜单里设好间隔。
 

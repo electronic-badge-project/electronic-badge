@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 420" role="img" aria-labelledby="title desc">
-<title id="title">Picture Badge · USB 图片徽章</title><desc id="desc">暖白色封面上，一枚银色圆屏徽章显示海面落日插画。</desc>
+<title id="title">电子吧唧 · Picture Badge</title><desc id="desc">暖白色封面上，一枚银色圆屏徽章显示海面落日插画。</desc>
 <defs>
     <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#141a24"/>
@@ -23,7 +23,7 @@
 <clipPath id="display"><circle cx="838" cy="196" r="151"/></clipPath>
 </defs><rect width="1120" height="420" fill="url(#paper)"/>
 <g fill="#193f3c" font-family="Arial, sans-serif">
-<text x="56" y="70" font-size="19" letter-spacing="3">USB 图片徽章</text>
+<text x="56" y="70" font-size="19" letter-spacing="3">电子吧唧</text>
 <text x="50" y="198" font-family="Georgia,serif" font-size="118">Picture</text>
 <text x="50" y="297" font-family="Georgia,serif" font-style="italic" font-size="118">Badge</text>
 <path d="M56 354H480" stroke="#a1aea2"/><text x="56" y="384" font-size="18">1.75 英寸圆屏</text><text x="480" y="384" text-anchor="end" font-size="18">466 × 466</text></g>
