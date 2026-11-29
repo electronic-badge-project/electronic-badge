@@ -308,44 +308,119 @@ code {
   border-color: color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
-/* Sidebar Navigation */
+/* Sidebar Workspace Tablist */
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
 .jump {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
-.jump a {
+.jump .tab-btn {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 36px;
-  padding: 7px 11px;
-  border: 1px solid transparent;
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 12px;
+  border: 0;
   border-radius: 10px;
+  background: transparent;
   color: var(--muted);
   font-size: 13.5px;
   font-weight: 500;
-  text-decoration: none;
+  text-align: left;
   transition: background-color 0.14s ease, color 0.14s ease;
 }
-.jump a svg {
+.jump .tab-btn:active:not(:disabled) { scale: 0.985; }
+.jump .tab-btn svg {
   width: 17px;
   height: 17px;
   flex: 0 0 auto;
   opacity: 0.72;
 }
-.jump a:hover {
+.jump .tab-btn:hover {
   color: var(--text);
   background: var(--wash);
 }
-.jump a[aria-current="true"] {
+.jump .tab-btn[aria-selected="true"] {
   color: var(--text);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
-  font-weight: 600;
 }
-.jump a[aria-current="true"] svg {
+.jump .tab-btn[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset-block: 7px;
+  inset-inline-start: 0;
+  border-inline-start: 3px solid var(--accent);
+  border-radius: 2px;
+}
+.jump .tab-btn[aria-selected="true"] svg {
   color: var(--accent);
   opacity: 1;
+}
+.jump .tab-btn.tab-firmware {
+  margin-top: 6px;
+}
+.jump .tab-btn.tab-firmware::before {
+  content: "";
+  position: absolute;
+  inset-block-start: -4px;
+  inset-inline: 8px;
+  border-top: 1px solid var(--line);
+  pointer-events: none;
+}
+.tab-label {
+  min-width: 0;
+  flex: 1 1 auto;
+  white-space: nowrap;
+}
+.tab-badge {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border-radius: 980px;
+  background: var(--wash);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.tab-badge.is-live {
+  color: var(--ok);
+  background: var(--ok-wash);
+  border-color: var(--ok-line);
+}
+
+/* Workspace Panels (zero padding/border/margin on panel itself for hidden="until-found") */
+.workspace-panels {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.workspace-panel {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+.workspace-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+.workspace-stack > .wide,
+.workspace-stack > .settings,
+.workspace-stack > .dashboard {
+  margin-top: 0;
 }
 
 .compat-banner {
@@ -664,7 +739,7 @@ button.primary:hover:not(:disabled) { background: var(--accent-hover); border-co
 button.danger { color: var(--danger); border-color: var(--danger-line); background: var(--danger-wash); }
 button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 16%, transparent); }
 button:disabled, select:disabled, input:disabled { opacity: 0.42; cursor: not-allowed; }
-button:focus-visible, select:focus-visible, input:focus-visible, .jump a:focus-visible, summary:focus-visible {
+button:focus-visible, select:focus-visible, input:focus-visible, .jump .tab-btn:focus-visible, summary:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -894,13 +969,618 @@ button.slot.current::after {
 
 .busybar {
   height: 3px;
-  margin-top: 12px;
+  margin: 0 0 16px;
   border-radius: 3px;
   background: linear-gradient(90deg, transparent, var(--accent), transparent);
   background-size: 200% 100%;
   animation: move 1.2s linear infinite;
 }
 @keyframes move { to { background-position: -200% 0; } }
+
+/* ── Radar & SFX Sections (Apple-grade Pro Controls) ── */
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+.section-head h2 { margin: 0; }
+.section-sub {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.pill.warn { color: var(--warn-text); background: var(--warn-wash); border-color: var(--warn-line); }
+.pill.warn .dot { background: var(--warn); }
+
+.radar-form, .sfx-form {
+  display: grid;
+  gap: 16px;
+  margin-top: 14px;
+}
+.radar-fieldset {
+  margin: 0;
+  padding: 14px 16px 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--shade);
+  min-width: 0;
+}
+.radar-fieldset > legend {
+  padding: 0 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.radar-controls-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 20px;
+  margin-top: 4px;
+}
+.radar-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.radar-switch-row input[type=checkbox] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  width: 40px;
+  height: 24px;
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 980px;
+  background: color-mix(in srgb, var(--text) 18%, transparent);
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+}
+.radar-switch-row input[type=checkbox]::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.28);
+  transition: translate 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.radar-switch-row input[type=checkbox]:checked { background: var(--glow); }
+.radar-switch-row input[type=checkbox]:checked::after { translate: 16px 0; }
+
+.field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.field-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.field-hint {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.field-hint.error { color: var(--danger); }
+
+/* Apple Segmented Radio Control */
+.segmented {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 3px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--wash);
+  border: 1px solid var(--line);
+}
+.segmented label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: 5px 8px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--muted);
+  text-align: center;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+.segmented input[type=radio] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.segmented label:has(input:checked) {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.1), 0 0 0 0.5px var(--line);
+}
+.segmented label:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.segmented label:has(input:disabled) {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* 24-Game Multi-Select Chip Grid */
+.game-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 10px;
+}
+.game-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(146px, 1fr));
+  gap: 8px;
+}
+.game-chip {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 7px 11px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.12s ease;
+}
+.game-chip:hover { border-color: var(--line-strong); }
+.game-chip input[type=checkbox] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.game-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  background: var(--game-color, var(--accent));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--game-color, var(--accent)) 22%, transparent);
+}
+.game-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 auto;
+}
+.game-check {
+  font-size: 11px;
+  font-weight: 700;
+  color: transparent;
+  flex: 0 0 auto;
+}
+.game-chip.featured {
+  border-color: color-mix(in srgb, var(--game-color, var(--accent)) 36%, var(--line));
+}
+.game-chip:has(input:checked) {
+  background: color-mix(in srgb, var(--game-color, var(--accent)) 14%, var(--surface));
+  border-color: color-mix(in srgb, var(--game-color, var(--accent)) 68%, var(--line-strong));
+  font-weight: 600;
+}
+.game-chip:has(input:checked) .game-check {
+  color: var(--text);
+}
+.game-chip:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.game-chip:has(input:disabled) {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Text inputs, Custom Tags & Color Picker */
+input[type=text] {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 7px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--control);
+  color: var(--text);
+  font-size: 13.5px;
+}
+input[type=text][aria-invalid="true"] {
+  border-color: var(--danger);
+  background: var(--danger-wash);
+}
+input[type=color] {
+  width: 42px;
+  height: 34px;
+  padding: 2px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--control);
+  cursor: pointer;
+}
+.identity-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 14px;
+  margin-top: 6px;
+}
+.custom-tags-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.tag-input-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+}
+.hash-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--wash);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-family: ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.hash-badge.armed {
+  color: var(--accent-link);
+  border-color: color-mix(in srgb, var(--accent) 34%, var(--line));
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.accent-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-height: 38px;
+}
+.inline-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.inline-check input[type=checkbox] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+/* Responsive Encounter History Table (@container query per modern-web-guidance) */
+.log-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 18px;
+  margin-bottom: 10px;
+}
+.log-header h3 {
+  font-size: 14px;
+  color: var(--text);
+}
+.table-wrapper {
+  overflow: auto;
+  max-inline-size: 100%;
+  max-block-size: min(420px, 65vh);
+  container-type: inline-size;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.table-wrapper:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.radar-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  --label-2: "时间";
+  --label-3: "同调等级";
+  --label-4: "契合度";
+  --label-5: "共同标签";
+  --label-6: "对方昵称";
+  --label-7: "距离 / 信号";
+  --label-8: "熟人状态";
+}
+.radar-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background: var(--surface-2);
+}
+.radar-table th, .radar-table td {
+  padding: 9px 11px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+.radar-table thead th {
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.radar-table tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background: var(--surface);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.radar-table tbody tr:last-child th,
+.radar-table tbody tr:last-child td { border-bottom: 0; }
+.radar-table .empty-cell {
+  text-align: center;
+  padding: 24px 12px;
+  color: var(--muted);
+}
+.tier-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 980px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid var(--line);
+  background: var(--wash);
+}
+.tier-badge.tier-3 { color: var(--warn-text); background: var(--warn-wash); border-color: var(--warn-line); }
+.tier-badge.tier-2 { color: var(--accent-link); background: color-mix(in srgb, var(--accent) 12%, transparent); border-color: color-mix(in srgb, var(--accent) 34%, transparent); }
+.tier-badge.tier-1 { color: var(--ok); background: var(--ok-wash); border-color: var(--ok-line); }
+.mini-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.mini-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 980px;
+  background: var(--shade);
+  border: 1px solid var(--line);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.mini-tag i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--game-color, var(--accent));
+}
+
+@container (width < 600px) {
+  .radar-table, .radar-table thead, .radar-table tbody, .radar-table tr, .radar-table th, .radar-table td {
+    display: block;
+  }
+  .radar-table thead { display: none; }
+  .radar-table tbody tr {
+    margin: 10px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    overflow: hidden;
+    background: var(--surface);
+  }
+  .radar-table tbody th {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--line);
+  }
+  .radar-table tbody td {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 7px 11px;
+  }
+  .radar-table tbody td.empty-cell {
+    display: block;
+    text-align: center;
+  }
+  .radar-table tbody td::before {
+    color: var(--muted);
+    font-weight: 600;
+    flex: 0 0 auto;
+  }
+  .radar-table tbody td:nth-child(2)::before { content: var(--label-2) "："; }
+  .radar-table tbody td:nth-child(3)::before { content: var(--label-3) "："; }
+  .radar-table tbody td:nth-child(4)::before { content: var(--label-4) "："; }
+  .radar-table tbody td:nth-child(5)::before { content: var(--label-5) "："; }
+  .radar-table tbody td:nth-child(6)::before { content: var(--label-6) "："; }
+  .radar-table tbody td:nth-child(7)::before { content: var(--label-7) "："; }
+  .radar-table tbody td:nth-child(8)::before { content: var(--label-8) "："; }
+}
+.peer-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+.peer-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 980px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid var(--line);
+  background: var(--wash);
+  color: var(--muted);
+}
+.peer-badge.is-whitelist {
+  color: var(--warn-text);
+  background: var(--warn-wash);
+  border-color: var(--warn-line);
+}
+.peer-badge.is-muted {
+  color: var(--danger);
+  background: var(--danger-wash);
+  border-color: var(--danger-line);
+}
+.peer-action-btn {
+  min-height: 26px;
+  padding: 2px 8px;
+  font-size: 11.5px;
+  border-radius: 7px;
+}
+.radar-peers-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+  margin-top: 8px;
+}
+.radar-peer-card {
+  display: grid;
+  gap: 8px;
+  padding: 11px 13px;
+  border-radius: 13px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.radar-peer-card.is-whitelist {
+  border-color: var(--warn-line);
+  background: color-mix(in srgb, var(--warn-wash) 45%, var(--surface));
+}
+.radar-peer-card.is-muted {
+  opacity: 0.88;
+}
+
+/* SFX Section & Third-Party Sound Pack Staging */
+.sfx-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+  gap: 18px;
+  margin-top: 16px;
+  align-items: start;
+}
+.sfx-panel {
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--shade);
+  border: 1px solid var(--line);
+  min-width: 0;
+}
+.sfx-panel h3 {
+  font-size: 13.5px;
+  color: var(--text);
+}
+.sfx-slot-list, .sfx-stage-list, .sfx-bind-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+.sfx-slot-item, .sfx-stage-item {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.sfx-slot-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sfx-slot-meta {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.sfx-stage-controls {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.2fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+.sfx-bind-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(135px, 190px);
+  gap: 10px;
+  align-items: center;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.sfx-bind-row:last-of-type { border-bottom: 0; }
+.sfx-bind-game-add {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  margin-top: 10px;
+}
+.code-block {
+  margin: 10px 0 0;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  font-family: ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.55;
+  overflow-x: auto;
+  color: var(--text);
+}
+.small-btn {
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 12px;
+  border-radius: 8px;
+}
 
 footer {
   margin-top: 32px;
@@ -911,7 +1591,14 @@ footer {
   line-height: 1.75;
   text-align: center;
 }
-[hidden] { display: none !important; }
+[hidden]:not([hidden="until-found"]) { display: none !important; }
+
+@keyframes reveal-fade-start {
+  to { --fade-start: var(--fade-size); }
+}
+@keyframes hide-fade-end {
+  from { --fade-end: var(--fade-size); }
+}
 
 /* ── Tablet & Mobile Reflow (< 980px collapses Sidebar to Frosted Top Toolbar) ── */
 @media (max-width: 980px) {
@@ -979,22 +1666,48 @@ footer {
   }
   .jump {
     flex-direction: row;
+    flex-wrap: nowrap;
     max-width: 100%;
     min-width: 0;
     overflow-x: auto;
+    scroll-snap-type: inline proximity;
+    scroll-padding-inline: 2.2rem;
     scrollbar-width: none;
     gap: 4px;
-    padding-bottom: 1px;
+    padding-bottom: 2px;
+  }
+  @supports (animation-timeline: scroll()) {
+    .jump {
+      --fade-size: 2.2rem;
+      mask:
+        linear-gradient(black, black) no-clip subtract,
+        linear-gradient(to right, black, transparent) 0 0 / var(--fade-start) 100% no-repeat no-clip,
+        linear-gradient(to right, transparent, black) 100% 0 / var(--fade-end) 100% no-repeat no-clip;
+      animation: reveal-fade-start linear both, hide-fade-end linear both;
+      animation-timeline: scroll(self inline);
+      animation-range: 0 var(--fade-size), calc(100% - var(--fade-size)) 100%;
+    }
   }
   .jump::-webkit-scrollbar { display: none; }
-  .jump a {
-    flex: 0 0 auto;
-    padding: 5px 10px;
-    border-radius: 980px;
-    font-size: 12px;
-    min-height: 30px;
+  .jump .tab-btn {
+    flex: none;
+    width: auto;
+    gap: 6px;
+    padding: 5px 11px 7px;
+    border-radius: 10px;
+    font-size: 12.5px;
+    min-height: 32px;
+    scroll-snap-align: start;
   }
-  .jump a svg { width: 14px; height: 14px; }
+  .jump .tab-btn svg { width: 14px; height: 14px; }
+  .jump .tab-btn.tab-firmware { margin-top: 0; }
+  .jump .tab-btn.tab-firmware::before { display: none; }
+  .jump .tab-btn[aria-selected="true"]::after {
+    inset-block: auto 0;
+    inset-inline: 10px;
+    border-inline-start: 0;
+    border-block-end: 2.5px solid var(--accent);
+  }
   .shell {
     padding: 14px max(14px, env(safe-area-inset-right, 0px)) max(48px, env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left, 0px));
   }
@@ -1002,7 +1715,8 @@ footer {
 }
 
 @media (max-width: 860px) {
-  .dashboard, .settings, .split, .crop-workspace { grid-template-columns: minmax(0, 1fr); }
+  .dashboard, .settings, .split, .crop-workspace,
+  .radar-controls-grid, .identity-grid, .custom-tags-grid, .sfx-split { grid-template-columns: minmax(0, 1fr); }
   .crop-preview { max-width: 280px; margin: 0 auto; width: 100%; }
   .menu-split .preview-col { order: -1; }
 }
@@ -1015,7 +1729,8 @@ footer {
   .card { padding: 16px 14px; border-radius: 18px; }
   .filebox { padding: 12px 14px; }
   .crop-editor-stage { min-height: 220px; padding: 12px; }
-  .uploadrow, .menu-actions { grid-template-columns: minmax(0, 1fr); }
+  .uploadrow, .menu-actions, .sfx-stage-controls, .sfx-bind-row { grid-template-columns: minmax(0, 1fr); }
+  .game-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .saved-row { align-items: center; flex-direction: column; text-align: center; }
   .saved-info { width: 100%; }
   .saved-info .row { justify-content: center; }
@@ -1065,20 +1780,23 @@ footer {
     --warn-wash: Canvas;
     --warn-line: CanvasText;
   }
-  button, .filebox, .card, .circle, .saved-preview, .crop-editor-stage, .device-dock, .compat-banner {
+  button, .filebox, .card, .circle, .saved-preview, .crop-editor-stage, .device-dock, .compat-banner,
+  .radar-fieldset, .game-chip, .sfx-panel, .table-wrapper {
     border: 1px solid ButtonText;
   }
-  .slideshow-config input[type=checkbox] {
+  .slideshow-config input[type=checkbox], .radar-switch-row input[type=checkbox] {
     border: 1px solid ButtonText;
     background: Canvas;
   }
-  .slideshow-config input[type=checkbox]::after {
+  .slideshow-config input[type=checkbox]::after, .radar-switch-row input[type=checkbox]::after {
     background: ButtonText;
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .busybar { animation: none; }
-  button, .slideshow-config input[type=checkbox], .slideshow-config input[type=checkbox]::after { transition: none; }
+  button, .slideshow-config input[type=checkbox], .slideshow-config input[type=checkbox]::after,
+  .radar-switch-row input[type=checkbox], .radar-switch-row input[type=checkbox]::after,
+  .game-chip, .segmented label { transition: none; }
   button:active:not(:disabled):not(.crop-handle) { scale: 1; }
 }
 </style>
@@ -1107,16 +1825,31 @@ footer {
       </div>
     </header>
 
-    <nav class="jump" aria-label="控制台分区">
-      <a href="#studio"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="M10 3.5v2M10 14.5v2M3.5 10h2M14.5 10h2"/></svg>制作图片</a>
-      <a href="#library"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="3.5" width="14" height="13" rx="2.5"/><circle cx="7.5" cy="8" r="1.3"/><path d="M4.5 14l3.5-3.5 2.5 2.5 2.5-2.5 2.5 3.5"/></svg>徽章图库</a>
-      <a href="#device"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="10" cy="10" r="3"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4"/></svg>设备控制</a>
-      <a href="#slideshow"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><polygon points="7,5.5 15,10 7,14.5" stroke-linejoin="round"/></svg>自动轮播</a>
-      <a href="#power"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M10 3v6M6.2 5.3a6.5 6.5 0 1 0 7.6 0" stroke-linecap="round"/></svg>电源与休眠</a>
-      <a href="#animation"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="10" cy="10" r="7"/><circle cx="10" cy="10" r="3.5"/></svg>转场与动效</a>
-      <a href="#menu"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 6h12M4 10h12M4 14h8" stroke-linecap="round"/></svg>远程菜单</a>
-      <a href="#firmwareUpdate"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M10 3.5v9M6.5 9.5L10 13l3.5-3.5M4 15.5h12" stroke-linecap="round" stroke-linejoin="round"/></svg>固件更新</a>
-    </nav>
+    <div class="jump" id="workspaceTabs" role="tablist" aria-label="控制台工作区">
+      <button type="button" role="tab" class="tab-btn" id="tab-gallery" data-tab="gallery" aria-selected="true" tabindex="0">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="3.5" width="14" height="13" rx="2.5"/><circle cx="7.5" cy="8" r="1.3"/><path d="M4.5 14l3.5-3.5 2.5 2.5 2.5-2.5 2.5 3.5"/></svg>
+        <span class="tab-label">图片与图库</span>
+        <span id="tabBadgeGallery" class="tab-badge" hidden></span>
+      </button>
+      <button type="button" role="tab" class="tab-btn" id="tab-radar" data-tab="radar" aria-selected="false" tabindex="-1">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="10" cy="10" r="7"/><circle cx="10" cy="10" r="3.6"/><path d="M10 10l4.6-4.6" stroke-linecap="round"/><circle cx="10" cy="10" r="1.1" fill="currentColor" stroke="none"/></svg>
+        <span class="tab-label">同好雷达</span>
+        <span id="tabBadgeRadar" class="tab-badge" hidden></span>
+      </button>
+      <button type="button" role="tab" class="tab-btn" id="tab-sfx" data-tab="sfx" aria-selected="false" tabindex="-1">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3.5 8h3l4-3.5v11L6.5 12h-3z" stroke-linejoin="round"/><path d="M13.5 7.5a3.5 3.5 0 0 1 0 5M15.8 5.2a6.5 6.5 0 0 1 0 9.6" stroke-linecap="round"/></svg>
+        <span class="tab-label">雷达音效</span>
+        <span id="tabBadgeSfx" class="tab-badge" hidden></span>
+      </button>
+      <button type="button" role="tab" class="tab-btn" id="tab-device" data-tab="device" aria-selected="false" tabindex="-1">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="10" cy="10" r="3"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4"/></svg>
+        <span class="tab-label">设备与显示</span>
+      </button>
+      <button type="button" role="tab" class="tab-btn tab-firmware" id="tab-firmware" data-tab="firmware" aria-selected="false" tabindex="-1">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M10 3.5v9M6.5 9.5L10 13l3.5-3.5M4 15.5h12" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span class="tab-label">固件更新</span>
+      </button>
+    </div>
   </div>
 </aside>
 
@@ -1141,7 +1874,11 @@ footer {
   <span id="serialSupport" class="hint"></span>
 </aside>
 <div id="message" class="message" role="status" aria-live="polite" hidden></div>
+<div id="busybar" class="busybar" hidden></div>
 
+<div class="workspace-panels" id="workspacePanels">
+<div class="workspace-panel" role="tabpanel" id="panel-gallery" data-panel="gallery" aria-labelledby="tab-gallery">
+<div class="workspace-stack">
 <section class="card" id="studio">
   <div class="studio-head">
     <h1>制作图片</h1>
@@ -1185,15 +1922,13 @@ footer {
   <p class="hint" id="cropHelp">拖动蓝框移动选区，拖四角改变大小；也可用方向键微调，按住 Shift 加速。</p>
   <div class="row spread crop-tools"><output id="cropSize">输出 466 × 466</output><button id="resetCrop" type="button" disabled>居中重置</button></div>
   <div class="uploadrow"><select id="uploadSlot" aria-label="上传目标槽位"><option value="auto">自动选择空槽位</option></select><button id="upload" class="primary" type="button" disabled>上传到徽章</button></div>
-  <div id="busybar" class="busybar" hidden></div>
   <details class="note">
     <summary>成品是带完整性标签的 466 × 466 JPEG，编码质量参数 0.85</summary>
     <p class="hint">输出为带完整性标签的 466 × 466 JPEG（编码质量参数 0.85），文件大小随图片内容变化；设备按实际存储容量分配 ID。上传后会从设备回读并校验。</p>
   </details>
 </section>
 
-<div class="dashboard">
-<section class="card" id="library">
+<section class="card wide" id="library">
   <div class="row spread catalog-heading"><h2>徽章里的图片</h2><span id="slotCount" class="hint">尚未连接</span></div>
   <div id="slots" class="slots" role="group" aria-label="图片槽位"></div>
   <p class="hint legend">浅色底为已保存 · 绿点为正在显示 · 蓝框为当前选中</p>
@@ -1208,15 +1943,292 @@ footer {
   </div>
   <div class="row stack-gap"><button id="previous" type="button" data-new disabled>返回上一张</button><button id="next" class="primary" type="button" data-device disabled>切换下一张</button><button id="readback" type="button" data-device disabled>重新读取预览</button></div>
 </section>
+</div>
+</div>
 
-<section class="card" id="device">
+<div class="workspace-panel" role="tabpanel" id="panel-radar" data-panel="radar" aria-labelledby="tab-radar" hidden="until-found">
+<div class="workspace-stack">
+<section class="card wide" id="radar">
+  <div class="section-head">
+    <div>
+      <h2 id="radarHeading">同好雷达 · 线下相遇发现</h2>
+      <p class="section-sub">基于低功耗 BLE 广播与主动扫描，离线发现附近携带同款徽章的同好；支持亮屏常态吧唧与息屏后台待机双模式。</p>
+    </div>
+    <div id="radarPill" class="pill" role="status"><span class="dot" aria-hidden="true"></span><span id="radarPillText">未连接</span></div>
+  </div>
+
+  <form id="radarForm" class="radar-form" aria-labelledby="radarHeading" novalidate>
+    <fieldset class="radar-fieldset">
+      <legend>雷达运行与息屏双模式待机</legend>
+      <div class="radar-controls-grid">
+        <div class="field-group">
+          <label class="radar-switch-row" for="radarEnabled">
+            <span>开启同好雷达（BLE 广播 + 扫描）</span>
+            <input id="radarEnabled" name="radarEnabled" type="checkbox" role="switch" data-radar disabled>
+          </label>
+          <span class="field-hint">每台徽章拥有基于芯片唯一 ID 派生的持久化个人 UID（更新固件不变），默认启用「在场不重弹 + 三振出局」防同事重复刷屏。</span>
+        </div>
+        <div class="field-group">
+          <span class="field-label" id="radarAlertModeLabel">相遇视觉动效</span>
+          <div class="segmented" role="radiogroup" aria-labelledby="radarAlertModeLabel">
+            <label><input type="radio" name="radarAlertMode" value="full" checked data-radar disabled><span>完整磨砂卡片</span></label>
+            <label><input type="radio" name="radarAlertMode" value="rim" data-radar disabled><span>极简边缘光环</span></label>
+            <label><input type="radio" name="radarAlertMode" value="quiet" data-radar disabled><span>静默仅记录</span></label>
+          </div>
+          <span class="field-hint">发现同好时叠加圆屏极光脉冲与匹配等级徽标，轻触屏幕可随时关闭。</span>
+        </div>
+        <div class="field-group">
+          <label class="radar-switch-row" for="radarStandbyEnabled">
+            <span>电池息屏后台雷达待机</span>
+            <input id="radarStandbyEnabled" name="radarStandbyEnabled" type="checkbox" role="switch" data-radar disabled>
+          </label>
+          <span class="field-hint">开启后，电池供电下熄屏将保持 80 MHz 低占空比雷达待机（电量 ≤ 15% 自动 PMIC 关机保护）；长期收纳请用下方“彻底 PMIC 关机”。</span>
+        </div>
+        <div class="field-group">
+          <span class="field-label" id="radarWakeModeLabel">息屏待机相遇响应</span>
+          <div class="segmented" role="radiogroup" aria-labelledby="radarWakeModeLabel">
+            <label><input type="radio" name="radarWakeMode" value="silent" data-radar disabled><span>静默记录</span></label>
+            <label><input type="radio" name="radarWakeMode" value="audio" data-radar disabled><span>仅播提示音</span></label>
+            <label><input type="radio" name="radarWakeMode" value="pulse" checked data-radar disabled><span>亮屏 6 秒</span></label>
+          </div>
+          <span class="field-hint">“亮屏 6 秒”在息屏待机发现同好时点亮圆屏展示 6 秒特效后自动回归息屏。</span>
+        </div>
+      </div>
+    </fieldset>
+
+    <fieldset class="radar-fieldset">
+      <legend>二游与同好标签（可多选，实时参与匹配）</legend>
+      <div class="game-toolbar">
+        <span id="radarGameCount" class="field-hint" role="status">已勾选 0 / 24 项 · 勾选 1 项共同即可触发 Lv.1，≥ 2 项触发 Lv.2，≥ 3 项或命中暗号触发 Lv.3</span>
+        <div class="row">
+          <button id="radarSelectFeatured" class="small-btn" type="button" data-radar disabled>热门四游</button>
+          <button id="radarClearGames" class="small-btn" type="button" data-radar disabled>清空勾选</button>
+        </div>
+      </div>
+      <div id="radarGameGrid" class="game-grid"></div>
+    </fieldset>
+
+    <fieldset class="radar-fieldset">
+      <legend>身份名片与本命暗号（选填）</legend>
+      <div class="identity-grid">
+        <div class="field-group">
+          <label class="field-label" for="radarNickname">显示昵称（上限 18 字节 UTF-8）</label>
+          <input type="text" id="radarNickname" name="radarNickname" autocomplete="nickname" autocorrect="off" autocapitalize="none" spellcheck="false" aria-describedby="radarNickHelp" placeholder="例如：Dr.K / 博士（留空显示随机编号）" data-radar disabled>
+          <span id="radarNickHelp" class="field-hint">0 / 18 字节 · 支持中英文；圆屏点阵字库优先显示 ASCII，中文完整保留在擦肩记录本。</span>
+        </div>
+        <div class="field-group">
+          <span class="field-label">自定义极光光环色</span>
+          <div class="accent-row">
+            <label class="inline-check" for="radarAccentAuto">
+              <input id="radarAccentAuto" name="radarAccentAuto" type="checkbox" checked data-radar disabled>
+              <span>自动跟随匹配游戏主题色</span>
+            </label>
+            <input type="color" id="radarAccentColor" name="radarAccentColor" value="#38d9f5" aria-label="自定义极光光环颜色" data-radar disabled>
+            <span id="radarAccentHex" class="hash-badge">AUTO</span>
+          </div>
+          <span class="field-hint">关闭自动后，你的徽章会向对方广播指定的 24-bit 主题色光环。</span>
+        </div>
+      </div>
+      <div class="custom-tags-grid">
+        <div class="field-group">
+          <label class="field-label" for="radarCustom0">暗号 / 本命角色 1</label>
+          <div class="tag-input-row">
+            <input type="text" id="radarCustom0" name="radarCustom0" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="如：Amiya / 芙宁娜 / 今汐" data-radar disabled>
+            <span id="radarCustomHash0" class="hash-badge">未设置</span>
+          </div>
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="radarCustom1">暗号 / 本命角色 2</label>
+          <div class="tag-input-row">
+            <input type="text" id="radarCustom1" name="radarCustom1" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="如：罗德岛 / 佩丽卡" data-radar disabled>
+            <span id="radarCustomHash1" class="hash-badge">未设置</span>
+          </div>
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="radarCustom2">暗号 / 本命角色 3</label>
+          <div class="tag-input-row">
+            <input type="text" id="radarCustom2" name="radarCustom2" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="如：漫展摊位暗号" data-radar disabled>
+            <span id="radarCustomHash2" class="hash-badge">未设置</span>
+          </div>
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="radarCustom3">暗号 / 本命角色 4</label>
+          <div class="tag-input-row">
+            <input type="text" id="radarCustom3" name="radarCustom3" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="仅广播 24-bit 加盐哈希" data-radar disabled>
+            <span id="radarCustomHash3" class="hash-badge">未设置</span>
+          </div>
+        </div>
+      </div>
+      <p class="field-hint" style="margin-top:8px">暗号不以明文广播，仅传输 24-bit 哈希（忽略英文大小写与首尾空格）；双方填写一致即可触发 Lv.3 灵魂同调。明文仅缓存在本机浏览器方便回显。</p>
+    </fieldset>
+
+    <div class="row">
+      <button id="applyRadar" class="primary" type="submit" data-radar disabled>保存雷达设置到徽章</button>
+      <button id="radarScopeToggle" type="button" data-radar disabled>打开实时雷达表盘</button>
+      <button id="radarSimTest" type="button" data-radar disabled>发送模拟相遇测试</button>
+      <button id="powerOffNow" class="danger" type="button" data-radar disabled>彻底 PMIC 关机</button>
+    </div>
+  </form>
+
+  <div id="radarStatus" class="statusline" role="status" aria-live="polite">连接设备后读取同好雷达状态；连接时会自动同步浏览器时间用于擦肩记录。</div>
+
+  <div class="log-header">
+    <h3 id="radarLogCaption">擦肩记录本（设备最近 32 条相遇）</h3>
+    <div class="row">
+      <button id="refreshRadarLog" class="small-btn" type="button" data-radar disabled>刷新记录</button>
+      <button id="exportRadarLog" class="small-btn" type="button" disabled>导出 JSON</button>
+      <button id="clearRadarLog" class="small-btn danger" type="button" data-radar disabled>清空记录</button>
+    </div>
+  </div>
+  <div tabindex="0" role="region" aria-labelledby="radarLogCaption" class="table-wrapper">
+    <table id="radarLogTable" class="radar-table">
+      <thead>
+        <tr>
+          <th scope="col">序号</th>
+          <th scope="col">时间</th>
+          <th scope="col">同调等级</th>
+          <th scope="col">契合度</th>
+          <th scope="col">共同标签</th>
+          <th scope="col">对方昵称</th>
+          <th scope="col">距离 / 信号</th>
+          <th scope="col">熟人状态 / 操作</th>
+        </tr>
+      </thead>
+      <tbody id="radarLogBody">
+        <tr><td class="empty-cell" colspan="8">连接设备后加载擦肩相遇记录。</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="log-header">
+    <h3 id="radarPeersCaption">熟人与白名单管理（默认三振出局）</h3>
+    <div class="row">
+      <button id="refreshRadarPeers" class="small-btn" type="button" data-radar disabled>刷新熟人名单</button>
+      <button id="clearRadarPeers" class="small-btn danger" type="button" data-radar disabled>清空非白名单</button>
+    </div>
+  </div>
+  <div id="radarPeersPanel" class="sfx-panel">
+    <p id="radarPeersSummary" class="field-hint">连接设备后读取熟人计数与白名单（同一设备分开后再遇满 3 次自动静默出局；手动加入白名单的好友永不出局）。</p>
+    <div id="radarPeersList" class="radar-peers-list"></div>
+  </div>
+
+  <details class="note">
+    <summary>单台自测、时钟同步与跨设备协议说明</summary>
+    <p class="hint">单台徽章即可完整验证视觉与音频：点击「发送模拟相遇测试」或在设备内置菜单进入 <code>RADAR → TEST</code>，即可现场触发 Lv.1～Lv.3 相遇动效与音效；用手机蓝牙扫描工具（如 nRF Connect）也能看到徽章的 <code>0xFFFF</code> 厂商广播包。由于 1.75C 硬件无内置独立 RTC，连接本控制台时会自动下发一次本机 Unix 时间，让擦肩记录本显示真实日期时间。</p>
+  </details>
+</section>
+</div>
+</div>
+
+<div class="workspace-panel" role="tabpanel" id="panel-sfx" data-panel="sfx" aria-labelledby="tab-sfx" hidden="until-found">
+<div class="workspace-stack">
+<section class="card wide" id="sfx">
+  <div class="section-head">
+    <div>
+      <h2 id="sfxHeading">声音特效 · 第三方音效包</h2>
+      <p class="section-sub">支持板载 ES8311 扬声器提示音（默认静音）；可自由导入单条音频或第三方 <code>.zip</code> 兼容音效包，并按游戏 / 匹配等级绑定。</p>
+    </div>
+    <div id="sfxPill" class="pill" role="status"><span class="dot" aria-hidden="true"></span><span id="sfxPillText">未连接</span></div>
+  </div>
+
+  <form id="sfxConfigForm" class="sfx-form" aria-labelledby="sfxHeading">
+    <fieldset class="radar-fieldset">
+      <legend>扬声器开关与音量（设备默认静音）</legend>
+      <div class="radar-controls-grid">
+        <div class="field-group">
+          <label class="radar-switch-row" for="sfxEnabled">
+            <span>开启雷达相遇提示音</span>
+            <input id="sfxEnabled" name="sfxEnabled" type="checkbox" role="switch" data-sfx disabled>
+          </label>
+          <span class="field-hint">空闲时自动拉低功放脚（GPIO46），零底噪待机；关闭后仅保留视觉特效与记录。</span>
+        </div>
+        <div class="field-group">
+          <div class="control" style="margin:2px 0 0"><label for="sfxVolume">提示音量</label><input id="sfxVolume" name="sfxVolume" type="range" min="0" max="100" value="75" data-sfx disabled><output id="sfxVolumeOut" for="sfxVolume">75%</output></div>
+          <span class="field-hint">调整音量后点击保存；下方可随时在设备扬声器试听内置和弦或已导入音效。</span>
+        </div>
+      </div>
+      <div class="row stack-gap">
+        <button id="applySfxConfig" class="primary" type="submit" data-sfx disabled>保存音效开关与音量</button>
+        <button id="playChime1" type="button" data-sfx disabled>设备试听 · 内置 Lv.1</button>
+        <button id="playChime2" type="button" data-sfx disabled>设备试听 · 内置 Lv.2</button>
+        <button id="playChime3" type="button" data-sfx disabled>设备试听 · 内置 Lv.3</button>
+      </div>
+    </fieldset>
+  </form>
+
+  <label id="sfxDropzone" class="filebox stack-gap" for="sfxFile">
+    <div class="filebox-copy">
+      <span class="file-title">点击选择或拖入第三方音效包（.zip）或音频文件（.mp3 / .wav / .ogg / .m4a / .bsfx）</span>
+      <span class="hint">本机浏览器解码并转为 16 kHz 单声道 IMA-ADPCM（最长 6 秒、自动峰值归一化防破音），支持批量导入与自动绑定。</span>
+    </div>
+    <span class="file-btn">选择音效 / 音效包</span>
+    <input id="sfxFile" type="file" multiple accept=".zip,.bsfx,.mp3,.wav,.ogg,.m4a,.aac,.flac,.webm,audio/*,application/zip">
+  </label>
+
+  <div id="sfxStagePanel" class="sfx-panel stack-gap" hidden>
+    <div class="row spread">
+      <div>
+        <h3 id="sfxStageTitle">待导入队列</h3>
+        <p id="sfxStageMeta" class="field-hint"></p>
+      </div>
+      <div class="row">
+        <button id="uploadStagedSfx" class="primary small-btn" type="button" data-sfx disabled>编码并写入徽章</button>
+        <button id="clearStagedSfx" class="small-btn" type="button">清空队列</button>
+      </div>
+    </div>
+    <div id="sfxStageList" class="sfx-stage-list"></div>
+  </div>
+
+  <div class="sfx-split">
+    <div class="sfx-panel">
+      <div class="row spread">
+        <h3>设备已存音效槽位（0–15）</h3>
+        <button id="refreshSfxList" class="small-btn" type="button" data-sfx disabled>刷新音效库</button>
+      </div>
+      <p id="sfxSlotsSummary" class="field-hint" style="margin-top:4px">连接设备后读取自定义音效槽位。</p>
+      <div id="sfxSlotList" class="sfx-slot-list"></div>
+    </div>
+
+    <div class="sfx-panel">
+      <form id="sfxBindForm" aria-label="雷达音效自由绑定规则">
+        <div class="row spread">
+          <h3>自由绑定规则（按等级 / 按游戏）</h3>
+          <button id="applySfxBindings" class="primary small-btn" type="submit" data-sfx disabled>保存绑定</button>
+        </div>
+        <p class="field-hint" style="margin-top:4px">触发优先级：Lv.3 彩蛋 &gt; 命中游戏专属音效 &gt; Lv.1/Lv.2 等级音效 &gt; 默认自定义音效 &gt; 内置和弦。</p>
+        <div id="sfxBindBaseList" class="sfx-bind-list"></div>
+        <div class="divider"></div>
+        <p class="field-label">游戏专属音效（可自由覆盖单个二游的提示音）</p>
+        <div id="sfxBindGameList" class="sfx-bind-list"></div>
+        <div class="sfx-bind-game-add">
+          <select id="sfxAddGameSelect" aria-label="选择要添加专属音效的游戏" data-sfx disabled></select>
+          <button id="sfxAddGameBtn" class="small-btn" type="button" data-sfx disabled>添加游戏绑定</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="sfxStatus" class="statusline" role="status" aria-live="polite">连接设备后可管理提示音开关、音量、16 个自定义音效槽位与第三方音效包。</div>
+
+  <details class="note">
+    <summary>开放第三方音效包格式（badge-sfx-pack-v1）说明与模板</summary>
+    <p class="hint">任何第三方创作者只需将音频文件（<code>.mp3</code> / <code>.wav</code> / <code>.ogg</code> / <code>.m4a</code> 或预编码 <code>.bsfx</code>）与一份 <code>manifest.json</code> 打包为标准 <code>.zip</code> 即可一键导入并自动完成游戏/等级绑定；不含 <code>manifest.json</code> 的普通音频压缩包也会自动扫描全部音频文件供自由挑选。</p>
+    <div class="row stack-gap"><button id="copyPackManifest" class="small-btn" type="button">复制 manifest.json 模板</button></div>
+    <pre id="sfxManifestSample" class="code-block"></pre>
+  </details>
+</section>
+</div>
+</div>
+
+<div class="workspace-panel" role="tabpanel" id="panel-device" data-panel="device" aria-labelledby="tab-device" hidden="until-found">
+<div class="workspace-stack">
+<section class="card wide" id="device">
   <h2>设备控制</h2>
   <div class="control"><label for="brightness">屏幕亮度</label><input id="brightness" type="range" min="1" max="180" value="90" data-device disabled><output id="brightnessOut" for="brightness">—</output></div>
   <p class="hint">松开滑块后应用，上限 180，以控制屏幕发热。</p>
   <div class="row stack-gap"><button id="sleep" type="button" data-device disabled>睡眠 / 熄屏</button><button id="reboot" type="button" data-device disabled>重启设备</button><button id="refresh" type="button" disabled>刷新状态</button></div>
   <div id="deviceInfo" class="statusline">请将徽章通过 USB 数据线连接电脑。</div>
 </section>
-</div>
 
 <div class="settings">
 <section class="card" id="slideshow">
@@ -1243,8 +2255,8 @@ footer {
   </div>
   <div id="autosleepStatus" class="statusline" role="status">连接设备后读取自动睡眠设置。</div>
   <details class="note">
-    <summary>电池供电的睡眠会请求 PMIC 关机，不是 ESP32 深睡</summary>
-    <p class="hint">0 表示不自动熄屏 / 自动关机；其他值为 5～86400 秒（最长 24 小时）。全新配置默认插电 15 秒、电池 0（一直显示），已有保存设置保持不变。触摸、按键和主动控制会重新计时，轮播、图片动画、网页后台刷新和预览回读不会续时；菜单打开也会按当前供电方式处理超时。插拔电源重新计时，但不会自动唤醒。设置保存在徽章，关闭网页也有效。USB/VBUS（包括充电器）与电源检测异常时，睡眠请求只熄屏并保持 USB 控制在线；电池供电时，手动 SLEEP、闲置超时，以及 USB 熄屏后拔线转为电池供电，都会在当前操作完成、输入释放及 PMIC 就绪检查通过后请求 AXP2101 PMIC 软件关机，不进入 ESP32 深度睡眠。PMIC 关机断开 USB，网页无法查询或唤醒；按住 POWER 约 2 秒冷启动，触屏不能唤醒。</p>
+    <summary>电池供电默认请求 PMIC 关机；开启息屏雷达待机后熄屏可后台继续扫描</summary>
+    <p class="hint">0 表示不自动熄屏 / 自动关机；其他值为 5～86400 秒（最长 24 小时）。全新配置默认插电 15 秒、电池 0（一直显示），已有保存设置保持不变。触摸、按键和主动控制会重新计时，轮播、图片动画、网页后台刷新和预览回读不会续时；菜单打开也会按当前供电方式处理超时。USB/VBUS（包括充电器）与电源检测异常时，睡眠请求只熄屏并保持 USB 控制在线；电池供电下，若未开启「息屏后台雷达待机」，手动 SLEEP 或超时会请求 AXP2101 PMIC 软件关机（按住 POWER 约 2 秒冷启动）；若已开启息屏雷达待机，熄屏后将保持 80 MHz 低功耗后台发现同好，直至电量 ≤ 15% 自动关机保护或手动执行「彻底 PMIC 关机」。</p>
   </details>
 </section>
 </div>
@@ -1286,8 +2298,20 @@ footer {
           <div class="menu-actions">
             <button type="button" data-menu-action="playback" data-new disabled hidden>打开播放设置页</button>
             <button type="button" data-menu-action="display" data-new disabled hidden>打开显示设置页</button>
-            <button type="button" data-menu-action="timeout" data-new disabled hidden>打开睡眠设置页</button>
+            <button type="button" data-menu-action="radar" data-radar disabled hidden>打开同好雷达页</button>
+            <button type="button" data-menu-action="timeout" data-new disabled hidden>打开电源与睡眠页</button>
             <button type="button" data-menu-action="animation" data-animation disabled hidden>打开动画设置页</button>
+          </div>
+        </div>
+        <div class="menu-group">
+          <p class="menu-kicker">同好雷达</p>
+          <div class="menu-actions">
+            <button type="button" data-menu-action="radar_toggle" data-radar disabled hidden>雷达总开关 开 / 关</button>
+            <button type="button" data-menu-action="radar_scope" data-radar disabled hidden>打开实时雷达表盘</button>
+            <button type="button" data-menu-action="radar_sound" data-radar disabled hidden>提示音 开 / 关</button>
+            <button type="button" data-menu-action="radar_standby" data-radar disabled hidden>息屏待机 开 / 关</button>
+            <button type="button" data-menu-action="radar_alert" data-radar disabled hidden>切换相遇特效模式</button>
+            <button type="button" data-menu-action="radar_demo" data-radar disabled hidden>触发相遇演示</button>
           </div>
         </div>
         <div class="menu-group">
@@ -1308,8 +2332,9 @@ footer {
             <button type="button" data-menu-action="brightness_up" data-new disabled hidden>提高亮度</button>
             <button type="button" data-menu-action="usb_sleep_down" data-autosleep disabled hidden>缩短插电熄屏时间</button>
             <button type="button" data-menu-action="usb_sleep_up" data-autosleep disabled hidden>延长插电熄屏时间</button>
-            <button type="button" data-menu-action="battery_sleep_down" data-autosleep disabled hidden>缩短电池闲置自动关机时间</button>
-            <button type="button" data-menu-action="battery_sleep_up" data-autosleep disabled hidden>延长电池闲置自动关机时间</button>
+            <button type="button" data-menu-action="battery_sleep_down" data-autosleep disabled hidden>缩短电池闲置时间</button>
+            <button type="button" data-menu-action="battery_sleep_up" data-autosleep disabled hidden>延长电池闲置时间</button>
+            <button type="button" data-menu-action="power_off" data-radar class="danger" disabled hidden>彻底 PMIC 关机</button>
           </div>
         </div>
         <div class="menu-group">
@@ -1341,7 +2366,11 @@ footer {
     </div>
   </div>
 </section>
+</div>
+</div>
 
+<div class="workspace-panel" role="tabpanel" id="panel-firmware" data-panel="firmware" aria-labelledby="tab-firmware" hidden="until-found">
+<div class="workspace-stack">
 <section class="card wide" id="firmwareUpdate">
   <div class="firmware-head">
     <h2>固件更新 · 仅写 APP 分区</h2>
@@ -1366,12 +2395,56 @@ footer {
   <p class="hint warning"><strong>重要：此设备只有一个 factory APP 分区，没有备用 OTA 分区或自动回滚。刷写会覆盖唯一可启动应用；断电、断连、错误或不兼容镜像都可能使设备无法启动，需要重新用有线 ROM 下载流程恢复。请勿在生产/重要数据设备上尝试未知镜像。</strong></p>
   <p id="firmwareStatus" class="statusline" role="status" aria-live="polite">刷写会覆盖现有 APP 固件。升级前备份重要数据；启用 Secure Boot、Flash Encryption 或禁用 ROM 下载模式的设备可能无法使用此通用流程。</p>
 </section>
+</div>
+</div>
+</div>
 
-<footer>无需 Wi-Fi · 无账号 · 无云服务<br>轻触下一张；图片左滑下一张、右滑上一张、上滑打开菜单。菜单下滑关闭，左侧中部边缘向右滑返回上级。运行时短按 BOOT 开 / 关菜单；长按约 1 秒进入 SLEEP。USB/VBUS（包括充电器）和电源未知时仅熄屏并保持 USB 控制在线，可按触屏唤醒；电池供电时手动 SLEEP 或电池闲置超时请求 AXP2101 PMIC 软件关机，屏幕熄灭时拔掉 USB 转为电池供电也请求 PMIC 关机；按住 POWER 约 2 秒冷启动。</footer>
+<footer>无需 Wi-Fi · 无账号 · 无云服务<br>轻触下一张；图片左滑下一张、右滑上一张、上滑打开菜单。菜单下滑关闭，左侧中部边缘向右滑返回上级。运行时短按 BOOT 开 / 关菜单；长按约 1 秒进入 SLEEP。USB/VBUS（包括充电器）和电源未知时仅熄屏并保持 USB 控制在线，可按触屏唤醒；电池供电时默认请求 AXP2101 PMIC 软件关机，开启息屏雷达待机后熄屏可后台继续发现同好；按住 POWER 约 2 秒冷启动。</footer>
 </main>
 </div>
-<script>
-'use strict';
+<script type="module">
+import {
+  PRESET_GAMES,
+  GAME_BY_ID,
+  GAME_BY_BIT,
+  MAX_CUSTOM_TAGS,
+  MAX_NICKNAME_BYTES,
+  ALERT_MODE_VALUES,
+  ALERT_MODE_LABELS,
+  WAKE_MODE_VALUES,
+  WAKE_MODE_LABELS,
+  TIER_LABELS,
+  STRIKE_LIMIT,
+  PEER_STATUS_LABELS,
+  hashCustomTag,
+  formatHash24,
+  decodeGameMaskBits,
+  decodeEncounterGames,
+  utf8ByteLength,
+  truncateUtf8Bytes,
+  formatRadarProfileCommand,
+  formatRadarSimCommand,
+  formatPeerUidDisplay,
+  formatStrikeSummary,
+  formatRadarPeerSetCommand,
+  formatRadarPeerDeleteCommand,
+  classifyProximity,
+  formatEncounterTime,
+} from './radar_tags.mjs';
+import {
+  SFX_MAX_SLOTS,
+  SFX_STANDARD_SAMPLE_RATE,
+  SFX_DEFAULT_MAX_SECONDS,
+  SFX_CODEC_IMA_ADPCM,
+  SAMPLE_PACK_MANIFEST,
+  crc32 as sfxCrc32,
+  encodeBsfx,
+  decodeImaAdpcm,
+  parseBsfxHeader,
+  preparePcm16Mono,
+  parseSfxPackZip,
+} from './sfx_pack.mjs';
+
 const $ = id => document.getElementById(id);
 const SIZE = 466, FRAME_BYTES = SIZE * SIZE * 2;
 const crop = $('cropCanvas'), cropCtx = crop.getContext('2d', {willReadFrequently:true});
@@ -1381,21 +2454,29 @@ const displayCtx = $('displayCanvas').getContext('2d');
 const transitionLabels = {direct:'直接切换', fade:'黑场淡变', slide:'水平推入', ripple:'径向涟漪'};
 const motionLabels = {off:'关闭运动', shift:'60 秒微移', rotate:'持续顺时针旋转', gravity:'重力跟随'};
 const menuPages = {
-  main: ['playback','display','timeout'],
+  main: ['playback','display','radar','timeout'],
   playback: ['slideshow','shuffle','interval_down','interval_up','previous','next'],
   display: ['brightness_down','brightness_up','animation'],
-  timeout: ['usb_sleep_down','usb_sleep_up','battery_sleep_down','battery_sleep_up'],
-  animation: ['transition_next','motion_next','rotation_faster','rotation_slower']
+  timeout: ['usb_sleep_down','usb_sleep_up','battery_sleep_down','battery_sleep_up','power_off'],
+  animation: ['transition_next','motion_next','rotation_faster','rotation_slower'],
+  radar: ['radar_toggle','radar_scope','radar_sound','radar_standby','radar_alert','radar_demo'],
 };
-const menuPageLabels = {main:'主菜单',playback:'播放设置',display:'显示设置',timeout:'睡眠设置',animation:'动画设置'};
+const menuPageLabels = {main:'主菜单',playback:'播放设置',display:'显示设置',timeout:'电源与睡眠',animation:'动画设置',radar:'同好雷达'};
 let image = null, state = null, connected = false, busy = false, selected = null, batteryPowerOffRequested = false;
 let savedSlot = null, savedCRC = null, pollPromise = null, loadingFile = 0;
 let brightnessEditing = false, slideshowEditing = false, menuSnapshot = null, menuAttempt = null;
 let autosleepEditing = false;
 let animationEditing = false, displaySnapshot = null, displaySnapshotError = '';
+let radarEditing = false, sfxConfigEditing = false, sfxBindEditing = false;
+let radarLogTotal = 0, radarLogEntries = [];
+let radarPeers = [], radarPeerMax = 32, radarStrikeLimit = STRIKE_LIMIT, lastSyncedPeerCounts = '';
+let lastSyncedEncounterCount = null, lastSyncedSfxMask = null, clockSyncAttempted = false;
+let sfxData = null, stagedSfx = null, sfxExtraGameBindings = new Set();
+let audioPreviewCtx = null;
 let catalogRevision = null;
 let galleryImages = [];
 const slotButtons = new Map();
+const radarGameInputs = new Map();
 const cropEditor = $('cropEditor'), cropSelection = $('cropSelection');
 let cropBox = null, cropDrag = null;
 const imageInput = $('imageInput');
@@ -1611,6 +2692,31 @@ class BadgeSerial {
       if (!match) throw this._fatal('设备上传完成应答无效。');
       const saved=Number(match[1]);
       if (!Number.isInteger(saved)||saved<0||saved>2147483646||(slot!==null&&saved!==slot)) throw this._fatal('设备返回的槽位编号无效。');
+      return saved;
+    });
+  }
+  uploadSfx(slot, bytes) {
+    return this.run(async()=>{
+      if (!Number.isInteger(slot) || slot < 0 || slot >= SFX_MAX_SLOTS) {
+        throw new Error(`音效槽位超出范围（0–${SFX_MAX_SLOTS - 1}）。`);
+      }
+      const deadline=this._deadline(TRANSFER_TIMEOUT_MS);
+      await this._writeLine(`SFX_PUT ${slot} ${bytes.byteLength} ${sfxCrc32(bytes)}`,deadline);
+      const ready=await this._readLine(deadline);
+      this._deviceError(ready);
+      if (ready!=='READY') throw this._fatal('设备未进入音效上传 READY 状态。');
+      for (let offset=0;offset<bytes.byteLength;offset+=UPLOAD_CHUNK_BYTES) {
+        await this._write(bytes.subarray(offset,Math.min(offset+UPLOAD_CHUNK_BYTES,bytes.byteLength)),deadline);
+        const ack=await this._readLine(deadline);
+        this._deviceError(ack);
+        if (ack!=='ACK') throw this._fatal('设备未确认音效数据块。');
+      }
+      const final=await this._readLine(deadline);
+      this._deviceError(final);
+      const match=/^OK ([0-9]+)$/.exec(final);
+      if (!match) throw this._fatal('设备音效上传完成应答无效。');
+      const saved=Number(match[1]);
+      if (saved !== slot) throw this._fatal('设备返回的音效槽位编号不匹配。');
       return saved;
     });
   }
@@ -1957,6 +3063,7 @@ async function reconnectAfterFirmwareFlash() {
         try {
           await badgeSerial.connect(candidate);
           await refreshStatus(false);
+          await syncRadarAndSfxOnConnect();
           pendingFirmwarePort = null;
           lastSerialPort = candidate;
           $('flashReconnect').hidden = true;
@@ -1986,7 +3093,17 @@ function markDisconnected(detail='设备未连接。') {
   state=null;
   catalogRevision=null;
   batteryPowerOffRequested=false;
+  clockSyncAttempted=false;
+  lastSyncedEncounterCount=null;
+  lastSyncedSfxMask=null;
+  lastSyncedPeerCounts='';
+  radarPeers=[];
+  sfxData=null;
   $('deviceInfo').textContent=detail;
+  renderRadarLog();
+  renderRadarPeers();
+  renderSfxSlots();
+  renderSfxBindings();
   updateControls();
 }
 
@@ -2062,6 +3179,19 @@ function supportsGravity() {
   return !!state && typeof state.imu_ok === 'boolean'
     && typeof state.gravity_valid === 'boolean' && typeof state.gravity_error === 'string';
 }
+function supportsRadar() {
+  return !!state && typeof state.radar_enabled === 'boolean'
+    && typeof state.radar_game_mask === 'string'
+    && Array.isArray(state.radar_custom_tags);
+}
+function supportsSfx() {
+  return !!state && typeof state.sfx_ok === 'boolean'
+    && typeof state.sfx_enabled === 'boolean'
+    && Number.isInteger(state.sfx_volume);
+}
+function willSleepPowerOff(st = state) {
+  return !!st && st.power_source === 'battery' && !(st.radar_enabled && st.radar_standby_enabled);
+}
 function gravityUnavailableReason() {
   if (!connected) return '连接设备后检查传感器';
   if (!supportsGravity()) return '需要更新固件以读取重力传感器状态';
@@ -2074,6 +3204,7 @@ function displayUnavailableReason() {
   if (!state.display_ok) return '屏幕初始化异常';
   if (state.sleeping) return '屏幕已熄灭';
   if (state.menu_open) return '设备菜单打开';
+  if (state.radar_scope_open) return '';
   if (state.current < 0 || !occupied(state.current)) return '没有正在显示的图片';
   return '';
 }
@@ -2116,7 +3247,8 @@ function menuKey() {
     state.autosleep_usb_seconds, state.autosleep_battery_seconds,
     state.transition_mode, state.motion_mode, state.rotation_period,
     state.shuffle_enabled, state.previous_available, state.pmu_ok,
-    state.battery_connected, state.battery_percent, state.battery_charging, state.pmic_poweroff_ready, state.pmic_on_hold_ms]);
+    state.battery_connected, state.battery_percent, state.battery_charging, state.pmic_poweroff_ready, state.pmic_on_hold_ms,
+    state.radar_enabled, state.radar_alert_mode, state.radar_standby_enabled, state.sfx_enabled]);
 }
 function clearMenu() {
   menuCtx.clearRect(0, 0, SIZE, SIZE);
@@ -2143,13 +3275,17 @@ function updateControls() {
   for (const el of document.querySelectorAll('[data-new]')) el.disabled = !connected || busy || !supportsMenu();
   for (const el of document.querySelectorAll('[data-autosleep]')) el.disabled = !connected || busy || !supportsAutosleep();
   for (const el of document.querySelectorAll('[data-animation]')) el.disabled = !connected || busy || !supportsAnimation();
+  for (const el of document.querySelectorAll('[data-radar]')) el.disabled = !connected || busy || !supportsRadar();
+  for (const el of document.querySelectorAll('[data-sfx]')) el.disabled = !connected || busy || !supportsSfx();
   $('menuReadback').disabled = busy || !menuVisible();
   for (const el of document.querySelectorAll('[data-menu-action]')) {
     const action = el.dataset.menuAction;
     const legal = supportsMenu() && (['back','main','sleep'].includes(action) || menuPages[state.menu_page].includes(action));
-    el.hidden = !legal || (action === 'main' && state.menu_page === 'main');
+    el.hidden = !legal || (action === 'main' && state.menu_page === 'main') || (el.hasAttribute('data-radar') && !supportsRadar());
     el.disabled = busy || !menuVisible() || !legal || (el.hasAttribute('data-autosleep') && !supportsAutosleep())
       || (el.hasAttribute('data-animation') && !supportsAnimation())
+      || (el.hasAttribute('data-radar') && !supportsRadar())
+      || (action === 'power_off' && (state?.power_source !== 'battery' || state?.pmic_poweroff_ready === false))
       || (action === 'previous' && !state?.previous_available)
       || (action === 'next' && !state?.slots.length);
     if (action === 'back') el.textContent = state?.menu_page === 'main' ? '返回图片' : '返回上一级';
@@ -2171,6 +3307,7 @@ function updateControls() {
   $('menuPlaceholder').textContent = !connected ? '设备未连接，预览不可用' : !supportsMenu() ? '需要更新徽章固件' : state.sleeping ? '屏幕已熄灭' : !state.menu_open ? '打开菜单后\n从设备读取实际画面' : '尚未读取最新菜单\n点击读取 / 刷新';
   $('menuStatus').textContent = menuFresh ? `${menuPageLabels[state.menu_page]} · 466 × 466 · 设备回读 CRC 校验通过` : '菜单预览尚未更新';
   $('file').disabled = busy;
+  $('sfxFile').disabled = busy;
   $('uploadSlot').disabled = busy;
   $('resetCrop').disabled = !image || busy;
   cropSelection.setAttribute('aria-disabled', String(!image || busy));
@@ -2185,13 +3322,19 @@ function updateControls() {
   $('next').disabled = !connected || busy || !state || state.slots.length === 0;
   $('previous').disabled = !connected || busy || !supportsMenu() || !state.previous_available;
   $('sleep').disabled = !connected || busy || !state || (batteryPowerOffRequested && !state.sleeping);
-  $('sleep').textContent = batteryPowerOffRequested && !state?.sleeping ? 'PMIC 关机请求中' : state && state.sleeping ? '唤醒屏幕' : state?.power_source === 'battery' ? '电池关机' : '睡眠 / 熄屏';
+  $('sleep').textContent = batteryPowerOffRequested && !state?.sleeping ? 'PMIC 关机请求中'
+    : state && state.sleeping ? '唤醒屏幕'
+    : state?.power_source === 'battery' ? (state.radar_enabled && state.radar_standby_enabled ? '息屏雷达待机' : '电池关机')
+    : '睡眠 / 熄屏';
   $('selectedLabel').textContent = selected === null ? '尚未选择' : '槽位 ' + selected;
   if (selected === null) $('selectedInfo').textContent = '点击已保存的图片，从设备读取 JPEG 预览。';
   else if (!connected) $('selectedInfo').textContent = '设备未连接；预览可能不是最新状态。';
   else if (!occupied(selected)) $('selectedInfo').textContent = '所选 ID 当前为空；上传到自动分配可使用最小空 ID。';
   else $('selectedInfo').textContent = (state.current === selected ? '正在显示' : '已保存') + (savedSlot === selected ? ' · CRC ' + savedCRC.toString(16).padStart(8,'0') : ' · 尚未读取预览');
   renderGallerySelection();
+  updateRadarUi();
+  updateSfxUi();
+  updateTabBadges();
   updateFirmwareControls();
 }
 function renderState(next) {
@@ -2218,6 +3361,7 @@ function renderState(next) {
       : !next.slideshow_enabled ? '已关闭'
       : next.sleeping ? '已暂停：屏幕熄灭'
       : next.menu_open ? '已暂停：菜单打开'
+      : next.radar_scope_open ? '已暂停：雷达表盘打开'
       : next.slots.length < 2 ? '等待至少两张有效图片'
       : '正在自动切换';
     $('slideshowStatus').textContent = `设备设置：${next.slideshow_enabled ? '启用' : '关闭'} · ${next.slideshow_interval} 秒 · ${next.shuffle_enabled ? '随机顺序' : '槽位顺序'} · ${status}`;
@@ -2233,9 +3377,13 @@ function renderState(next) {
     }
     const source = next.power_source === 'usb' ? 'USB 供电（含充满后）'
       : next.power_source === 'battery' ? '电池供电' : '电源检测异常，使用插电设置';
-    const activity = next.sleeping ? (next.power_source === 'battery' ? (next.pmic_poweroff_ready ? '电池屏幕熄灭 · PMIC 关机等待中' : '电池屏幕熄灭 · PMIC 关机不可用，控制在线') : '屏幕已熄灭，USB 控制在线')
+    const batteryStandby = next.radar_enabled && next.radar_standby_enabled;
+    const activity = next.sleeping
+      ? (next.radar_standby_active ? '电池息屏雷达待机中（80 MHz 低功耗）'
+        : next.power_source === 'battery' ? (next.pmic_poweroff_ready ? '电池屏幕熄灭 · PMIC 关机等待中' : '电池屏幕熄灭 · PMIC 关机不可用，控制在线')
+        : '屏幕已熄灭，USB 控制在线')
       : next.autosleep_active_seconds === 0 ? '不自动睡眠'
-      : `设备回报剩余 ${next.autosleep_remaining_seconds} 秒${next.power_source === 'battery' ? (next.pmic_poweroff_ready ? '，到时 PMIC 关机' : '，PMIC 关机不可用') : '，到时熄屏'}`;
+      : `设备回报剩余 ${next.autosleep_remaining_seconds} 秒${next.power_source === 'battery' ? (batteryStandby ? '，到时进入息屏雷达待机' : next.pmic_poweroff_ready ? '，到时 PMIC 关机' : '，PMIC 关机不可用') : '，到时熄屏'}`;
     $('autosleepStatus').textContent = `设备设置：插电 ${timeoutLabel(next.autosleep_usb_seconds)} · 电池 ${timeoutLabel(next.autosleep_battery_seconds,true)}\n${source} · ${activity}`;
     $('autosleepStatus').style.whiteSpace = 'pre-line';
   } else {
@@ -2246,16 +3394,24 @@ function renderState(next) {
     $('animationMotion').value = next.motion_mode;
     $('animationPeriod').value = next.rotation_period;
   }
+  syncRadarDraftFromState(next);
+  syncSfxConfigDraftFromState(next);
   const health = [next.display_ok ? '屏幕初始化通过' : '屏幕初始化异常', next.touch_ok ? '触摸初始化通过' : '触摸初始化异常', next.storage_ok ? '存储正常' : '存储异常'];
   if (next.psram_ok === false) health.push('PSRAM 异常');
   if (next.pmu_ok === false) health.push('电源管理异常');
   if (next.preferences_ok === false) health.push('设置存储异常');
   if (next.pmu_ok === true && next.pmic_poweroff_ready === false) health.push('PMIC 关机不可用');
-  const sleepState = next.sleeping ? (next.power_source === 'battery' ? (next.pmic_poweroff_ready ? '屏幕已熄灭 · 等待 PMIC 关机' : '屏幕已熄灭 · PMIC 关机不可用，USB 控制在线') : '屏幕已熄灭 · USB/电源未知时保持在线') : '屏幕已点亮';
+  if (supportsRadar()) health.push(next.radar_enabled ? (next.radar_ble_ok ? 'BLE 雷达运行中' : 'BLE 异常') : '雷达已关闭');
+  if (supportsSfx()) health.push(next.sfx_ok ? (next.sfx_enabled ? `提示音 ${next.sfx_volume}%` : '提示音静音') : '音频异常');
+  const sleepState = next.sleeping
+    ? (next.radar_standby_active ? '屏幕已熄灭 · 息屏雷达待机'
+      : next.power_source === 'battery' ? (next.pmic_poweroff_ready ? '屏幕已熄灭 · 等待 PMIC 关机' : '屏幕已熄灭 · PMIC 关机不可用，USB 控制在线')
+      : '屏幕已熄灭 · USB/电源未知时保持在线')
+    : (next.radar_scope_open ? '实时雷达表盘打开中' : '屏幕已点亮');
   $('deviceInfo').textContent = `${sleepState} · ${batteryLabel()}\n${health.join(' · ')} · ${next.firmware}`;
   $('deviceInfo').style.whiteSpace = 'pre-line';
   if (batteryPowerOffRequested && next.power_source !== 'battery') batteryPowerOffRequested = false;
-  if (next.sleeping && next.power_source === 'battery' && next.pmic_poweroff_ready === true) batteryPowerOffRequested = true;
+  if (next.sleeping && next.power_source === 'battery' && !next.radar_standby_active && next.pmic_poweroff_ready === true) batteryPowerOffRequested = true;
   updateControls();
   if (!previous && !next.storage_ok) message('设备已连接，但图片存储异常。请查看设备固件与终端日志。', 'error');
 }
@@ -2403,16 +3559,24 @@ async function loadImageFile(file) {
   finally { URL.revokeObjectURL(url); }
 }
 $('file').addEventListener('change', event => loadImageFile(event.target.files[0]));
+const sfxDropzone = $('sfxDropzone');
+function isSfxOrPackFile(file) {
+  return /\.(zip|bsfx|mp3|wav|ogg|m4a|aac|flac|webm)$/i.test(file.name)
+    || Boolean(file.type && (file.type.startsWith('audio/') || file.type === 'application/zip' || file.type === 'application/x-zip-compressed'));
+}
 function clearImageDrag() {
   fileDragDepth = 0;
   imageInput.classList.remove('is-dragover');
+  sfxDropzone?.classList.remove('is-dragover');
 }
 for (const type of ['dragenter','dragover']) document.addEventListener(type, event => {
   if (!event.dataTransfer?.types.includes('Files')) return;
   event.preventDefault();
   if (type === 'dragenter') fileDragDepth++;
   event.dataTransfer.dropEffect = busy ? 'none' : 'copy';
-  imageInput.classList.toggle('is-dragover', !busy);
+  const overSfx = Boolean(event.target instanceof Element && event.target.closest('#sfx'));
+  imageInput.classList.toggle('is-dragover', !busy && !overSfx);
+  sfxDropzone?.classList.toggle('is-dragover', !busy && overSfx);
 });
 document.addEventListener('dragleave', () => {
   if (fileDragDepth > 0 && --fileDragDepth === 0) clearImageDrag();
@@ -2420,8 +3584,17 @@ document.addEventListener('dragleave', () => {
 document.addEventListener('drop', event => {
   if (!event.dataTransfer?.types.includes('Files')) return;
   event.preventDefault();
+  const overSfx = Boolean(event.target instanceof Element && event.target.closest('#sfx'));
   clearImageDrag();
   const files = Array.from(event.dataTransfer.files);
+  if (!files.length) return;
+  const audioOrZip = files.filter(isSfxOrPackFile);
+  if (overSfx || (audioOrZip.length > 0 && !files.some(isImageFile))) {
+    activateWorkspace('sfx', { updateHistory: true, scrollTop: false });
+    void loadSfxFiles(audioOrZip.length ? audioOrZip : files);
+    return;
+  }
+  activateWorkspace('gallery', { updateHistory: true, scrollTop: false });
   loadImageFile(files.find(isImageFile) || files[0]);
 });
 document.addEventListener('dragend', clearImageDrag);
@@ -2430,6 +3603,7 @@ document.addEventListener('paste', event => {
   const files = Array.from(event.clipboardData?.files || []).filter(file => isImageFile(file) || file.type.startsWith('image/'));
   if (!files.length) return;
   event.preventDefault();
+  activateWorkspace('gallery', { updateHistory: true, scrollTop: false });
   loadImageFile(files.find(isImageFile) || files[0]);
 });
 $('resetCrop').addEventListener('click', resetCrop);
@@ -2577,7 +3751,14 @@ $('previous').addEventListener('click',()=>perform('正在返回播放历史上�
 $('readback').addEventListener('click',()=>perform('正在从设备重新读取图片…',()=>readImage(selected),'设备图片读取完成，CRC 校验通过。'));
 $('sleep').addEventListener('click',()=>{
   const sleeping=!state.sleeping;
-  perform(sleeping ? '正在进入睡眠…' : '正在唤醒屏幕…',()=>sendCommand('SLEEP '+(sleeping?1:0)),sleeping ? (state.power_source === 'battery' ? '电池供电 SLEEP 已请求 PMIC 软件关机；USB 控制将断开，请按住 POWER 约 2 秒重新启动。' : '屏幕已熄灭；USB 控制仍保持连接。') : '屏幕已唤醒。', false, sleeping && state.power_source === 'battery');
+  const powerOff = sleeping && willSleepPowerOff();
+  const label = sleeping ? (powerOff ? '正在请求电池 PMIC 关机…' : state.power_source === 'battery' ? '正在进入息屏雷达待机…' : '正在进入睡眠…') : '正在唤醒屏幕…';
+  const okText = sleeping
+    ? (powerOff ? '电池供电 SLEEP 已请求 PMIC 软件关机；USB 控制将断开，请按住 POWER 约 2 秒重新启动。'
+      : state.power_source === 'battery' ? '已进入电池息屏雷达待机模式（低功耗后台继续发现同好）。'
+      : '屏幕已熄灭；USB 控制仍保持连接。')
+    : '屏幕已唤醒。';
+  perform(label,()=>sendCommand('SLEEP '+(sleeping?1:0)),okText, false, powerOff);
 });
 $('brightness').addEventListener('input',()=>{brightnessEditing=true;$('brightnessOut').textContent=$('brightness').value;});
 $('brightness').addEventListener('change',()=>{
@@ -2639,19 +3820,28 @@ $('menuToggle').addEventListener('click',()=>{
 $('menuReadback').addEventListener('click',()=>perform('正在读取设备菜单…',async()=>{},'设备菜单读取完成，CRC 校验通过。',true));
 for (const button of document.querySelectorAll('[data-menu-action]')) {
   button.addEventListener('click',()=>{
-    const batterySleep = button.dataset.menuAction === 'sleep' && state?.power_source === 'battery';
-    perform('正在执行设备菜单操作…',()=>sendCommand('MENUACT '+button.dataset.menuAction),batterySleep ? '电池供电 SLEEP 已请求 PMIC 软件关机；USB 控制将断开。' : '设备菜单操作已完成。',false,batterySleep);
+    const action = button.dataset.menuAction;
+    if (action === 'power_off' && !confirm('确定立即执行 AXP2101 PMIC 彻底关机？关机后需长按 POWER 约 2 秒重新启动。')) return;
+    const batteryPowerOff = action === 'power_off' || (action === 'sleep' && willSleepPowerOff());
+    perform('正在执行设备菜单操作…',()=>sendCommand('MENUACT '+action),batteryPowerOff ? '已请求 PMIC 软件关机；USB 控制将断开，请按住 POWER 约 2 秒重新启动。' : '设备菜单操作已完成。',false,batteryPowerOff);
   });
 }
 $('reboot').addEventListener('click',()=>{
   if (!confirm('确定重启徽章？页面将在设备启动后尝试重新连接。')) return;
   perform('正在重启徽章…',reconnectAfterReboot,'徽章已重新连接。');
 });
-$('refresh').addEventListener('click',()=>perform('正在读取徽章状态…',async()=>{},'已读取设备当前状态。'));
+$('refresh').addEventListener('click',()=>perform('正在读取徽章状态…',async()=>{
+  if (supportsRadar()) {
+    await fetchRadarLog();
+    if (typeof state?.radar_uid === 'string') await fetchRadarPeers();
+  }
+  if (supportsSfx()) await fetchSfxList();
+},'已读取设备当前状态。'));
 async function reconnectAfterReboot() {
   const previous=badgeSerial.port;
   await sendCommand('REBOOT');
   connected=false;
+  clockSyncAttempted=false;
   await badgeSerial.close();
   updateControls();
   await new Promise(resolve=>setTimeout(resolve,2500));
@@ -2677,6 +3867,24 @@ async function reconnectAfterReboot() {
   }
   throw new Error('设备已重启，但浏览器尚未重新发现串口；请点击“连接徽章”。');
 }
+async function syncRadarAndSfxOnConnect() {
+  if (supportsRadar() && !state.radar_time_synced && !clockSyncAttempted) {
+    clockSyncAttempted = true;
+    try {
+      await sendCommand(`TIME ${Math.floor(Date.now() / 1000)}`);
+      await refreshStatus(true);
+    } catch (_) {}
+  }
+  if (supportsRadar()) {
+    try { await fetchRadarLog(); } catch (_) {}
+    if (typeof state?.radar_uid === 'string') {
+      try { await fetchRadarPeers(); } catch (_) {}
+    }
+  }
+  if (supportsSfx()) {
+    try { await fetchSfxList(); } catch (_) {}
+  }
+}
 async function connectBadge() {
   if (!transportSupported || busy) return;
   busy=true;
@@ -2699,6 +3907,7 @@ async function connectBadge() {
     lastSerialPort = port;
     await badgeSerial.connect(port);
     await refreshStatus(false);
+    await syncRadarAndSfxOnConnect();
     if (menuVisible()) await readMenu();
   } catch (error) {
     await badgeSerial.close();
@@ -2708,6 +3917,1252 @@ async function connectBadge() {
     busy=false;
     updateControls();
   }
+}
+
+/* ── Radar & Third-Party SFX Pack Controllers ── */
+const CUSTOM_LABEL_STORAGE_KEY = 'badge_radar_custom_labels_v1';
+const SFX_LABEL_STORAGE_KEY = 'badge_sfx_labels_v1';
+
+function readStoredMap(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+function writeStoredMap(key, mapObj) {
+  try { localStorage.setItem(key, JSON.stringify(mapObj)); } catch {}
+}
+
+function getSelectedRadarGameBits() {
+  const bits = [];
+  for (const [bit, input] of radarGameInputs) {
+    if (input.checked) bits.push(bit);
+  }
+  return bits;
+}
+function updateRadarGameCounter() {
+  const bits = getSelectedRadarGameBits();
+  $('radarGameCount').textContent = `已勾选 ${bits.length} / ${PRESET_GAMES.length} 项 · 勾选 1 项共同即可触发 Lv.1，≥ 2 项触发 Lv.2，≥ 3 项或命中暗号触发 Lv.3`;
+}
+function initRadarGameGrid() {
+  const grid = $('radarGameGrid');
+  const chips = PRESET_GAMES.map(game => {
+    const label = document.createElement('label');
+    label.className = 'game-chip' + (game.featured ? ' featured' : '');
+    label.style.setProperty('--game-color', game.color);
+
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.id = `radarGame_${game.bit}`;
+    input.name = 'radarGame';
+    input.value = String(game.bit);
+    input.dataset.radar = '';
+    input.disabled = true;
+    input.addEventListener('change', () => {
+      radarEditing = true;
+      updateRadarGameCounter();
+      if (!sfxBindEditing) renderSfxBindings();
+      updateRadarUi();
+    });
+
+    const dot = document.createElement('span');
+    dot.className = 'game-dot';
+    dot.setAttribute('aria-hidden', 'true');
+
+    const name = document.createElement('span');
+    name.className = 'game-name';
+    name.textContent = game.name;
+    name.title = `${game.name} (${game.shortLabel})`;
+
+    const check = document.createElement('span');
+    check.className = 'game-check';
+    check.setAttribute('aria-hidden', 'true');
+    check.textContent = '✓';
+
+    label.append(input, dot, name, check);
+    radarGameInputs.set(game.bit, input);
+    return label;
+  });
+  grid.replaceChildren(...chips);
+  updateRadarGameCounter();
+}
+
+function updateRadarCustomTagDisplay(idx) {
+  const input = $(`radarCustom${idx}`);
+  const badge = $(`radarCustomHash${idx}`);
+  const text = input.value;
+  if (text.trim()) {
+    const hash = formatHash24(hashCustomTag(text));
+    badge.textContent = '#' + hash;
+    badge.classList.add('armed');
+  } else if (input.dataset.preservedHash && input.dataset.preservedHash !== '000000') {
+    badge.textContent = `#${input.dataset.preservedHash} · 已存`;
+    badge.classList.add('armed');
+  } else {
+    badge.textContent = '未设置';
+    badge.classList.remove('armed');
+  }
+}
+
+function updateNicknameValidation(showError = false) {
+  const input = $('radarNickname');
+  const help = $('radarNickHelp');
+  const bytes = utf8ByteLength(input.value);
+  const over = bytes > MAX_NICKNAME_BYTES;
+  if (over && showError) {
+    const preview = truncateUtf8Bytes(input.value, MAX_NICKNAME_BYTES).text;
+    input.setAttribute('aria-invalid', 'true');
+    help.classList.add('error');
+    help.textContent = `${bytes} / ${MAX_NICKNAME_BYTES} 字节（超出上限，保存时将按完整字符截断为「${preview}」）`;
+  } else {
+    input.removeAttribute('aria-invalid');
+    help.classList.toggle('error', over);
+    help.textContent = `${bytes} / ${MAX_NICKNAME_BYTES} 字节 · 支持中英文；圆屏点阵字库优先显示 ASCII，中文完整保留在擦肩记录本。`;
+  }
+}
+
+function updateRadarAccentDisplay() {
+  const isAuto = $('radarAccentAuto').checked;
+  const color = $('radarAccentColor').value.toUpperCase();
+  $('radarAccentColor').disabled = isAuto || !connected || busy || !supportsRadar();
+  $('radarAccentHex').textContent = isAuto ? 'AUTO' : color;
+  $('radarAccentHex').classList.toggle('armed', !isAuto);
+}
+
+function syncRadarDraftFromState(next) {
+  if (!supportsRadar() || radarEditing) return;
+  const activeEl = document.activeElement;
+  if (activeEl instanceof Element && activeEl.closest('#radarForm')) return;
+  $('radarEnabled').checked = next.radar_enabled;
+  const alertVal = ALERT_MODE_VALUES.includes(next.radar_alert_mode) ? next.radar_alert_mode : 'full';
+  const alertRadio = document.querySelector(`input[name="radarAlertMode"][value="${alertVal}"]`);
+  if (alertRadio) alertRadio.checked = true;
+  $('radarStandbyEnabled').checked = Boolean(next.radar_standby_enabled);
+  const wakeVal = WAKE_MODE_VALUES.includes(next.radar_wake_mode) ? next.radar_wake_mode : 'pulse';
+  const wakeRadio = document.querySelector(`input[name="radarWakeMode"][value="${wakeVal}"]`);
+  if (wakeRadio) wakeRadio.checked = true;
+
+  let bits = [];
+  try { bits = decodeGameMaskBits(next.radar_game_mask); } catch {}
+  const bitSet = new Set(bits);
+  for (const [bit, input] of radarGameInputs) input.checked = bitSet.has(bit);
+  updateRadarGameCounter();
+
+  $('radarNickname').value = typeof next.radar_nickname === 'string' ? next.radar_nickname : '';
+  updateNicknameValidation(false);
+
+  const acc = typeof next.radar_accent === 'string' ? next.radar_accent.toLowerCase() : '000000';
+  const isAuto = !acc || acc === '000000';
+  $('radarAccentAuto').checked = isAuto;
+  if (!isAuto && /^[0-9a-f]{6}$/.test(acc)) $('radarAccentColor').value = '#' + acc;
+  updateRadarAccentDisplay();
+
+  const storedLabels = readStoredMap(CUSTOM_LABEL_STORAGE_KEY);
+  for (let i = 0; i < MAX_CUSTOM_TAGS; i++) {
+    const input = $(`radarCustom${i}`);
+    const deviceHash = String(next.radar_custom_tags[i] || '000000').toLowerCase().padStart(6, '0');
+    if (deviceHash === '000000') {
+      input.value = '';
+      delete input.dataset.preservedHash;
+      input.placeholder = i === 0 ? '如：Amiya / 芙宁娜 / 今汐' : i === 1 ? '如：罗德岛 / 佩丽卡' : i === 2 ? '如：漫展摊位暗号' : '仅广播 24-bit 加盐哈希';
+    } else if (typeof storedLabels[deviceHash] === 'string') {
+      input.value = storedLabels[deviceHash];
+      delete input.dataset.preservedHash;
+    } else {
+      input.value = '';
+      input.dataset.preservedHash = deviceHash;
+      input.placeholder = `设备已存暗号 #${deviceHash}（留空保持，输入新文本覆盖）`;
+    }
+    updateRadarCustomTagDisplay(i);
+  }
+}
+
+function updateRadarUi() {
+  const pill = $('radarPill');
+  const pillText = $('radarPillText');
+  if (!connected) {
+    pill.className = 'pill';
+    pillText.textContent = '未连接';
+    $('radarStatus').textContent = `连接设备后读取同好雷达状态；连接时会自动同步浏览器时间用于擦肩记录。${radarEditing ? '\n未保存的雷达草稿已保留。' : ''}`;
+  } else if (!supportsRadar()) {
+    pill.className = 'pill warn';
+    pillText.textContent = '固件未支持';
+    $('radarStatus').textContent = '当前固件未启用同好雷达接口；请更新至支持 BLE 雷达的固件版本。';
+  } else {
+    const active = state.radar_enabled && state.radar_ble_ok;
+    pill.className = 'pill' + (active ? ' connected' : state.radar_enabled ? ' warn' : '');
+    pillText.textContent = active
+      ? `BLE 广播中 · 周边 ${state.radar_nearby_count ?? 0} 人`
+      : state.radar_enabled ? 'BLE 初始化异常' : '雷达已关闭';
+    const alertLabel = ALERT_MODE_LABELS[state.radar_alert_mode] || state.radar_alert_mode;
+    const wakeLabel = WAKE_MODE_LABELS[state.radar_wake_mode] || state.radar_wake_mode;
+    const mac = state.radar_ble_addr && state.radar_ble_addr !== '00:00:00:00:00:00' ? state.radar_ble_addr : '待分配';
+    let uidDisplay = '待读取';
+    if (typeof state.radar_uid === 'string' && state.radar_uid && state.radar_uid !== '00000000') {
+      try { uidDisplay = formatPeerUidDisplay(state.radar_uid); } catch {}
+    }
+    const peerCountsText = typeof state.radar_uid === 'string'
+      ? ` · 白名单 ${state.radar_whitelist_count ?? 0} · 已出局 ${state.radar_muted_count ?? 0}`
+      : '';
+    const lines = [
+      `设备状态：${state.radar_enabled ? (state.radar_ble_ok ? 'BLE 运行中' : `BLE 异常 (adv=${state.radar_adv_rc}, scan=${state.radar_scan_rc})`) : '已关闭'} · 动效：${alertLabel} · 息屏待机：${state.radar_standby_enabled ? `开启（${wakeLabel}）` : '关闭'}`,
+      `本机个人 UID：${uidDisplay} · BLE 地址 ${mac} · 原始收包 ${state.radar_rx_raw ?? 0} · 周边活跃 ${state.radar_nearby_count ?? 0} · 累计相遇 ${state.radar_encounter_count ?? 0}${peerCountsText} · 时钟：${state.radar_time_synced ? '已同步本机时间' : '未同步'}`,
+    ];
+    if (radarEditing) lines.push('有未保存的雷达草稿；轮询不会覆盖你的选择，点击「保存雷达设置到徽章」生效。');
+    $('radarStatus').textContent = lines.join('\n');
+  }
+  $('radarScopeToggle').textContent = supportsRadar() && state.radar_scope_open ? '关闭实时雷达表盘' : '打开实时雷达表盘';
+  $('powerOffNow').disabled = !connected || busy || !supportsRadar() || state?.power_source !== 'battery' || state?.pmic_poweroff_ready === false;
+  $('exportRadarLog').disabled = radarLogEntries.length === 0;
+  const peersSupported = connected && !busy && supportsRadar() && typeof state?.radar_uid === 'string';
+  $('refreshRadarPeers').disabled = !peersSupported;
+  $('clearRadarPeers').disabled = !peersSupported || !radarPeers.some(p => p.status !== 'whitelist');
+  updateRadarAccentDisplay();
+}
+
+function setRadarPeerStatusAction(uid, nextStatus, nickname = '') {
+  const cmd = formatRadarPeerSetCommand(uid, nextStatus, nickname);
+  const actionLabel = nextStatus === 'whitelist' ? '正在加入白名单保留…'
+    : nextStatus === 'muted' ? '正在设为静音（出局）…'
+    : '正在恢复默认计数…';
+  const okLabel = nextStatus === 'whitelist' ? `已将 ${formatPeerUidDisplay(uid)} 加入白名单（永不出局）。`
+    : nextStatus === 'muted' ? `已将 ${formatPeerUidDisplay(uid)} 设为静音，后续相遇不再弹窗或发声。`
+    : `已重置 ${formatPeerUidDisplay(uid)} 为默认三振计数。`;
+  perform(actionLabel, async () => {
+    await sendCommand(cmd);
+    await fetchRadarPeers();
+    await fetchRadarLog();
+  }, okLabel);
+}
+
+function deleteRadarPeerAction(uid) {
+  const cmd = formatRadarPeerDeleteCommand(uid);
+  perform(`正在移除熟人记录 ${formatPeerUidDisplay(uid)}…`, async () => {
+    await sendCommand(cmd);
+    await fetchRadarPeers();
+    await fetchRadarLog();
+  }, `已忘记 ${formatPeerUidDisplay(uid)}，下次见面将重新从第 1 次计起。`);
+}
+
+function renderRadarLog() {
+  const tbody = $('radarLogBody');
+  if (!connected) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.className = 'empty-cell';
+    td.colSpan = 8;
+    td.textContent = '连接设备后加载擦肩相遇记录。';
+    tr.append(td);
+    tbody.replaceChildren(tr);
+    return;
+  }
+  if (!radarLogEntries.length) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.className = 'empty-cell';
+    td.colSpan = 8;
+    td.textContent = '暂无擦肩相遇记录；可点击「发送模拟相遇测试」体验 Lv.1～Lv.3 动效与记录。';
+    tr.append(td);
+    tbody.replaceChildren(tr);
+    return;
+  }
+  const peerMap = new Map(radarPeers.map(p => [String(p.uid || '').toLowerCase(), p]));
+  const canManagePeers = connected && !busy && typeof state?.radar_uid === 'string';
+  const rows = radarLogEntries.toReversed().map(entry => {
+    const tr = document.createElement('tr');
+
+    const thSeq = document.createElement('th');
+    thSeq.scope = 'row';
+    thSeq.textContent = `#${entry.seq}`;
+
+    const tdTime = document.createElement('td');
+    tdTime.textContent = formatEncounterTime(entry.ts, Boolean(entry.ts_synced));
+
+    const tdTier = document.createElement('td');
+    const tierBadge = document.createElement('span');
+    const tierNum = Number(entry.tier) || 1;
+    tierBadge.className = `tier-badge tier-${Math.min(3, Math.max(1, tierNum))}`;
+    tierBadge.textContent = TIER_LABELS[tierNum] || `Lv.${tierNum}`;
+    tdTier.append(tierBadge);
+
+    const tdMatch = document.createElement('td');
+    tdMatch.textContent = `${entry.match ?? 0}%`;
+
+    const tdTags = document.createElement('td');
+    const wrap = document.createElement('div');
+    wrap.className = 'mini-tags';
+    let games = [];
+    try { games = decodeEncounterGames(String(entry.games || '0')); } catch {}
+    for (const game of games) {
+      const chip = document.createElement('span');
+      chip.className = 'mini-tag';
+      const dot = document.createElement('i');
+      dot.style.setProperty('--game-color', game.color);
+      dot.setAttribute('aria-hidden', 'true');
+      chip.append(dot, document.createTextNode(game.name));
+      wrap.append(chip);
+    }
+    if (Number(entry.custom_count) > 0) {
+      const secretChip = document.createElement('span');
+      secretChip.className = 'mini-tag';
+      secretChip.textContent = `★ 暗号 ×${entry.custom_count}`;
+      wrap.append(secretChip);
+    }
+    if (!wrap.childNodes.length) wrap.textContent = '—';
+    tdTags.append(wrap);
+
+    const peerUid = String(entry.peer || '').toLowerCase();
+    const tdNick = document.createElement('td');
+    const nickRaw = typeof entry.nickname === 'string' ? entry.nickname.trim() : '';
+    const nickText = nickRaw
+      ? `${nickRaw} (${peerUid ? '#' + peerUid.slice(-4).toUpperCase() : ''})`
+      : `同好 #${(peerUid || '0000').toUpperCase()}`;
+    tdNick.textContent = nickText;
+
+    const tdSignal = document.createElement('td');
+    const prox = classifyProximity(entry.rssi);
+    tdSignal.textContent = `${prox.label} (${entry.rssi} dBm)`;
+
+    const tdPeer = document.createElement('td');
+    const cell = document.createElement('div');
+    cell.className = 'peer-cell';
+    const livePeer = peerMap.get(peerUid);
+    const peerStatus = livePeer?.status || entry.peer_status || 'normal';
+    const peerStrikes = livePeer?.strikes ?? entry.strikes ?? 0;
+
+    const stBadge = document.createElement('span');
+    stBadge.className = 'peer-badge' + (peerStatus === 'whitelist' ? ' is-whitelist' : peerStatus === 'muted' ? ' is-muted' : '');
+    stBadge.textContent = formatStrikeSummary(peerStatus, peerStrikes, radarStrikeLimit);
+    cell.append(stBadge);
+
+    if (canManagePeers && peerUid && peerUid !== '00000000') {
+      if (peerStatus !== 'whitelist') {
+        const keepBtn = document.createElement('button');
+        keepBtn.type = 'button';
+        keepBtn.className = 'peer-action-btn';
+        keepBtn.textContent = '白名单保留';
+        keepBtn.addEventListener('click', () => setRadarPeerStatusAction(peerUid, 'whitelist', nickRaw));
+        cell.append(keepBtn);
+      } else {
+        const unkeepBtn = document.createElement('button');
+        unkeepBtn.type = 'button';
+        unkeepBtn.className = 'peer-action-btn';
+        unkeepBtn.textContent = '取消白名单';
+        unkeepBtn.addEventListener('click', () => setRadarPeerStatusAction(peerUid, 'normal', nickRaw));
+        cell.append(unkeepBtn);
+      }
+      if (peerStatus !== 'muted') {
+        const muteBtn = document.createElement('button');
+        muteBtn.type = 'button';
+        muteBtn.className = 'peer-action-btn danger';
+        muteBtn.textContent = '静音';
+        muteBtn.addEventListener('click', () => setRadarPeerStatusAction(peerUid, 'muted', nickRaw));
+        cell.append(muteBtn);
+      }
+    }
+    tdPeer.append(cell);
+
+    tr.append(thSeq, tdTime, tdTier, tdMatch, tdTags, tdNick, tdSignal, tdPeer);
+    return tr;
+  });
+  tbody.replaceChildren(...rows);
+  $('exportRadarLog').disabled = radarLogEntries.length === 0;
+}
+
+function renderRadarPeers() {
+  const list = $('radarPeersList');
+  const summary = $('radarPeersSummary');
+  if (!connected) {
+    summary.textContent = '连接设备后读取熟人计数与白名单（同一设备分开后再遇满 3 次自动静默出局；手动加入白名单的好友永不出局）。';
+    list.replaceChildren();
+    return;
+  }
+  if (typeof state?.radar_uid !== 'string') {
+    summary.textContent = '当前固件尚未支持持久化个人 UID 与三振出局白名单，刷写新版固件后自动启用。';
+    list.replaceChildren();
+    return;
+  }
+  const wlCount = radarPeers.filter(p => p.status === 'whitelist').length;
+  const mutedCount = radarPeers.filter(p => p.status === 'muted').length;
+  summary.textContent = radarPeers.length
+    ? `已记忆 ${radarPeers.length} / ${radarPeerMax} 位同好 · 白名单保留 ${wlCount} 位 · 三振/手动静音 ${mutedCount} 位`
+    : '暂未记录常遇设备；与同一徽章分开后重逢满 3 次将自动静默出局，也可在上方擦肩记录里提前把好友加入白名单保留或把同事静音。';
+
+  if (!radarPeers.length) {
+    list.replaceChildren();
+    return;
+  }
+
+  const cards = radarPeers.map(peer => {
+    const uidHex = String(peer.uid || '').toLowerCase();
+    const status = peer.status || 'normal';
+    const card = document.createElement('div');
+    card.className = 'radar-peer-card' + (status === 'whitelist' ? ' is-whitelist' : status === 'muted' ? ' is-muted' : '');
+
+    const top = document.createElement('div');
+    top.className = 'sfx-slot-top';
+    const title = document.createElement('strong');
+    const nick = typeof peer.nickname === 'string' && peer.nickname.trim() ? peer.nickname.trim() : '未命名同好';
+    title.textContent = `${nick} · ${formatPeerUidDisplay(uidHex)}`;
+
+    const badge = document.createElement('span');
+    badge.className = 'peer-badge' + (status === 'whitelist' ? ' is-whitelist' : status === 'muted' ? ' is-muted' : '');
+    badge.textContent = formatStrikeSummary(status, peer.strikes, radarStrikeLimit);
+    top.append(title, badge);
+
+    const actions = document.createElement('div');
+    actions.className = 'row';
+    if (status !== 'whitelist') {
+      const keepBtn = document.createElement('button');
+      keepBtn.type = 'button';
+      keepBtn.className = 'peer-action-btn';
+      keepBtn.textContent = '加入白名单保留';
+      keepBtn.disabled = busy;
+      keepBtn.addEventListener('click', () => setRadarPeerStatusAction(uidHex, 'whitelist', nick));
+      actions.append(keepBtn);
+    } else {
+      const normalBtn = document.createElement('button');
+      normalBtn.type = 'button';
+      normalBtn.className = 'peer-action-btn';
+      normalBtn.textContent = '移出白名单';
+      normalBtn.disabled = busy;
+      normalBtn.addEventListener('click', () => setRadarPeerStatusAction(uidHex, 'normal', nick));
+      actions.append(normalBtn);
+    }
+    if (status !== 'muted') {
+      const muteBtn = document.createElement('button');
+      muteBtn.type = 'button';
+      muteBtn.className = 'peer-action-btn danger';
+      muteBtn.textContent = '设为静音';
+      muteBtn.disabled = busy;
+      muteBtn.addEventListener('click', () => setRadarPeerStatusAction(uidHex, 'muted', nick));
+      actions.append(muteBtn);
+    }
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'peer-action-btn';
+    delBtn.textContent = '忘记此人';
+    delBtn.disabled = busy;
+    delBtn.addEventListener('click', () => deleteRadarPeerAction(uidHex));
+    actions.append(delBtn);
+
+    card.append(top, actions);
+    return card;
+  });
+  list.replaceChildren(...cards);
+}
+
+async function fetchRadarPeers() {
+  const result = await badgeSerial.data('RADAR_PEERS');
+  let parsed;
+  try {
+    parsed = JSON.parse(textDecoder.decode(result.bytes));
+  } catch (err) {
+    throw new Error('设备返回的熟人名单 JSON 无效。', { cause: err });
+  }
+  radarStrikeLimit = Number(parsed?.strike_limit) || STRIKE_LIMIT;
+  radarPeerMax = Number(parsed?.max_peers) || 32;
+  radarPeers = Array.isArray(parsed?.peers) ? parsed.peers : [];
+  lastSyncedPeerCounts = `${state?.radar_muted_count ?? 0}:${state?.radar_whitelist_count ?? 0}:${state?.radar_encounter_count ?? 0}`;
+  renderRadarPeers();
+  renderRadarLog();
+  updateRadarUi();
+}
+
+async function fetchRadarLog() {
+  const result = await badgeSerial.data('RADAR_LOG');
+  let parsed;
+  try {
+    parsed = JSON.parse(textDecoder.decode(result.bytes));
+  } catch (err) {
+    throw new Error('设备返回的擦肩记录 JSON 无效。', { cause: err });
+  }
+  radarLogTotal = Number(parsed?.total) || 0;
+  radarLogEntries = Array.isArray(parsed?.entries) ? parsed.entries : [];
+  lastSyncedEncounterCount = state?.radar_encounter_count ?? radarLogTotal;
+  $('radarLogCaption').textContent = `擦肩记录本（累计 ${radarLogTotal} 次 · 显示最近 ${radarLogEntries.length} 条）`;
+  renderRadarLog();
+}
+
+function getSelectedRadio(name, fallback) {
+  return document.querySelector(`input[name="${name}"]:checked`)?.value || fallback;
+}
+
+function initRadarUi() {
+  initRadarGameGrid();
+  for (const el of [$('radarEnabled'), $('radarStandbyEnabled'), $('radarAccentAuto'), $('radarAccentColor')]) {
+    el.addEventListener('change', () => {
+      radarEditing = true;
+      updateRadarUi();
+    });
+  }
+  for (const radio of document.querySelectorAll('input[name="radarAlertMode"], input[name="radarWakeMode"]')) {
+    radio.addEventListener('change', () => {
+      radarEditing = true;
+      updateRadarUi();
+    });
+  }
+  $('radarNickname').addEventListener('input', () => {
+    radarEditing = true;
+    updateNicknameValidation(false);
+    updateRadarUi();
+  });
+  $('radarNickname').addEventListener('blur', () => updateNicknameValidation(true));
+  $('radarNickname').addEventListener('keydown', event => {
+    if (event.key === 'Enter' && event.isComposing) event.preventDefault();
+  });
+  for (let i = 0; i < MAX_CUSTOM_TAGS; i++) {
+    const input = $(`radarCustom${i}`);
+    input.addEventListener('input', () => {
+      radarEditing = true;
+      delete input.dataset.preservedHash;
+      updateRadarCustomTagDisplay(i);
+      updateRadarUi();
+    });
+    input.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && event.isComposing) event.preventDefault();
+    });
+  }
+  $('radarSelectFeatured').addEventListener('click', () => {
+    radarEditing = true;
+    for (const [bit, input] of radarGameInputs) input.checked = bit < 4;
+    updateRadarGameCounter();
+    if (!sfxBindEditing) renderSfxBindings();
+    updateRadarUi();
+  });
+  $('radarClearGames').addEventListener('click', () => {
+    radarEditing = true;
+    for (const input of radarGameInputs.values()) input.checked = false;
+    updateRadarGameCounter();
+    if (!sfxBindEditing) renderSfxBindings();
+    updateRadarUi();
+  });
+  $('radarForm').addEventListener('submit', event => {
+    event.preventDefault();
+    if (!connected || busy || !supportsRadar()) return;
+    const enabled = $('radarEnabled').checked;
+    const alertMode = ALERT_MODE_VALUES.indexOf(getSelectedRadio('radarAlertMode', 'full'));
+    const standbyEnabled = $('radarStandbyEnabled').checked;
+    const wakeMode = WAKE_MODE_VALUES.indexOf(getSelectedRadio('radarWakeMode', 'pulse'));
+    const gameBits = getSelectedRadarGameBits();
+    const nickTrimmed = truncateUtf8Bytes($('radarNickname').value, MAX_NICKNAME_BYTES);
+    if (nickTrimmed.truncated) {
+      $('radarNickname').value = nickTrimmed.text;
+      updateNicknameValidation(true);
+    }
+    const accentHex = $('radarAccentAuto').checked ? '000000' : $('radarAccentColor').value.replace(/^#/, '');
+
+    const storedLabels = readStoredMap(CUSTOM_LABEL_STORAGE_KEY);
+    const customHashes = [];
+    for (let i = 0; i < MAX_CUSTOM_TAGS; i++) {
+      const input = $(`radarCustom${i}`);
+      const text = input.value.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '');
+      if (text) {
+        const h = hashCustomTag(text);
+        const hex = formatHash24(h);
+        storedLabels[hex] = text;
+        customHashes.push(h);
+      } else if (input.dataset.preservedHash && /^[0-9a-f]{6}$/i.test(input.dataset.preservedHash)) {
+        customHashes.push(input.dataset.preservedHash);
+      } else {
+        customHashes.push(0);
+      }
+    }
+    const profileCmd = formatRadarProfileCommand({
+      gameBits,
+      customHashes,
+      accentHex,
+      nickname: nickTrimmed.text,
+    });
+    perform('正在保存同好雷达与标签配置…', async () => {
+      await sendCommand(profileCmd);
+      await sendCommand(`RADAR_STANDBY ${standbyEnabled ? 1 : 0} ${wakeMode >= 0 ? wakeMode : 2}`);
+      await sendCommand(`RADAR ${enabled ? 1 : 0} ${alertMode >= 0 ? alertMode : 0}`);
+      writeStoredMap(CUSTOM_LABEL_STORAGE_KEY, storedLabels);
+      radarEditing = false;
+    }, '同好雷达设置与二游标签已写入徽章。');
+  });
+  $('radarScopeToggle').addEventListener('click', () => {
+    const open = !state?.radar_scope_open;
+    perform(open ? '正在打开实时雷达表盘…' : '正在关闭雷达表盘…',
+      () => sendCommand(`RADAR_SCOPE ${open ? 1 : 0}`),
+      open ? '设备已切换至实时雷达表盘（轻触圆屏可返回图片）。' : '已返回图片展示。');
+  });
+  $('radarSimTest').addEventListener('click', () => {
+    const armedBits = decodeGameMaskBits(state?.radar_game_mask || '000000000000000f');
+    const simBits = armedBits.length ? armedBits.slice(0, 3) : [0, 1, 2];
+    const firstCustom = (state?.radar_custom_tags || []).find(h => h && h !== '000000') || '000000';
+    const simCmd = formatRadarSimCommand({
+      gameBits: simBits,
+      customHash: firstCustom,
+      rssi: -52,
+      nickname: 'Dr.Amiya',
+    });
+    perform('正在触发模拟同好相遇测试…', async () => {
+      await sendCommand(simCmd);
+      await fetchRadarLog();
+    }, '模拟相遇已触发！请查看圆屏特效与下方擦肩记录本。');
+  });
+  $('powerOffNow').addEventListener('click', () => {
+    if (!confirm('确定立即执行 AXP2101 PMIC 彻底关机？设备将完全断电（适合长期收纳），需长按 POWER 约 2 秒重新启动。')) return;
+    perform('正在请求彻底 PMIC 关机…', () => sendCommand('POWEROFF'), '已请求 PMIC 彻底关机；按住 POWER 约 2 秒重新开机。', false, true);
+  });
+  $('refreshRadarLog').addEventListener('click', () => {
+    perform('正在读取擦肩记录本…', async () => {
+      await fetchRadarLog();
+      if (typeof state?.radar_uid === 'string') await fetchRadarPeers();
+    }, '擦肩记录本已更新。');
+  });
+  $('refreshRadarPeers').addEventListener('click', () => {
+    perform('正在读取熟人与白名单…', fetchRadarPeers, '熟人与白名单已刷新。');
+  });
+  $('clearRadarPeers').addEventListener('click', () => {
+    if (!confirm('确定清空全部非白名单熟人计数与静音记录？（已加入白名单保留的好友不受影响）')) return;
+    perform('正在清空非白名单熟人记录…', async () => {
+      await sendCommand('RADAR_PEER_CLEAR');
+      await fetchRadarPeers();
+      await fetchRadarLog();
+    }, '已清空非白名单熟人记录；白名单保留列表已完整保留。');
+  });
+  $('clearRadarLog').addEventListener('click', () => {
+    if (!confirm('确定清空设备上的全部擦肩相遇记录？（不影响已保存的三振静音与白名单）')) return;
+    perform('正在清空擦肩记录…', async () => {
+      await sendCommand('RADAR_CLEAR');
+      await fetchRadarLog();
+    }, '设备擦肩记录已清空。');
+  });
+  $('exportRadarLog').addEventListener('click', () => {
+    if (!radarLogEntries.length) return;
+    const payload = {
+      exported_at: new Date().toISOString(),
+      total: radarLogTotal,
+      entries: radarLogEntries.map(entry => ({
+        ...entry,
+        tier_label: TIER_LABELS[entry.tier] || `Lv.${entry.tier}`,
+        peer_status_label: PEER_STATUS_LABELS[entry.peer_status] || entry.peer_status || 'normal',
+        time_display: formatEncounterTime(entry.ts, Boolean(entry.ts_synced)),
+        shared_games: decodeEncounterGames(String(entry.games || '0')).map(g => g.name),
+      })),
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `badge-radar-log-${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+  renderRadarPeers();
+}
+
+/* ── Audio / SFX & Third-Party Sound Pack Controller ── */
+function getSfxSlotLabel(slotEntry) {
+  if (!slotEntry) return '';
+  const map = readStoredMap(SFX_LABEL_STORAGE_KEY);
+  const saved = map[String(slotEntry.crc32)];
+  if (saved?.label) return saved.label;
+  return `自定义音效 #${slotEntry.slot}`;
+}
+function rememberSfxSlotLabel(crc32Val, label, packName = '') {
+  const map = readStoredMap(SFX_LABEL_STORAGE_KEY);
+  map[String(crc32Val)] = { label, packName };
+  writeStoredMap(SFX_LABEL_STORAGE_KEY, map);
+}
+
+function syncSfxConfigDraftFromState(next) {
+  if (!supportsSfx() || sfxConfigEditing) return;
+  if (document.activeElement === $('sfxVolume')) return;
+  $('sfxEnabled').checked = next.sfx_enabled;
+  $('sfxVolume').value = next.sfx_volume;
+  $('sfxVolumeOut').textContent = `${next.sfx_volume}%`;
+}
+
+function updateSfxUi() {
+  const pill = $('sfxPill');
+  const pillText = $('sfxPillText');
+  if (!connected) {
+    pill.className = 'pill';
+    pillText.textContent = '未连接';
+    $('sfxStatus').textContent = '连接设备后可管理提示音开关、音量、16 个自定义音效槽位与第三方音效包。';
+  } else if (!supportsSfx()) {
+    pill.className = 'pill warn';
+    pillText.textContent = '固件未支持';
+    $('sfxStatus').textContent = '当前固件未提供 ES8311 音效管理接口；请更新固件。';
+  } else if (!state.sfx_ok) {
+    pill.className = 'pill warn';
+    pillText.textContent = '音频硬件异常';
+    $('sfxStatus').textContent = '设备回报 ES8311 音频芯片未就绪，请检查硬件或重启设备。';
+  } else {
+    pill.className = 'pill' + (state.sfx_enabled ? ' connected' : '');
+    pillText.textContent = state.sfx_enabled ? `音效已开 · ${state.sfx_volume}%` : `默认静音 · ${state.sfx_volume}%`;
+    const slotCount = sfxData?.slots?.length ?? 0;
+    const lines = [
+      `设备音效状态：${state.sfx_enabled ? '已开启' : '已静音（默认）'} · 音量 ${state.sfx_volume}% · 已存自定义音效 ${slotCount} / ${SFX_MAX_SLOTS} 个`,
+    ];
+    if (sfxConfigEditing || sfxBindEditing) {
+      lines.push('有未保存的音效设置或绑定更改，请点击对应保存按钮写入徽章。');
+    }
+    $('sfxStatus').textContent = lines.join('\n');
+  }
+  const hasSelectedStage = Boolean(stagedSfx?.tracks?.some(t => t.selected));
+  $('uploadStagedSfx').disabled = !connected || busy || !supportsSfx() || !hasSelectedStage;
+  $('sfxAddGameBtn').disabled = !connected || busy || !supportsSfx() || $('sfxAddGameSelect').options.length === 0;
+}
+
+async function fetchSfxList() {
+  const result = await badgeSerial.data('SFX_LIST');
+  let parsed;
+  try {
+    parsed = JSON.parse(textDecoder.decode(result.bytes));
+  } catch (err) {
+    throw new Error('设备返回的音效列表 JSON 无效。', { cause: err });
+  }
+  sfxData = parsed;
+  lastSyncedSfxMask = state?.sfx_slot_mask ?? null;
+  renderSfxSlots();
+  if (!sfxBindEditing) renderSfxBindings();
+  updateSfxUi();
+}
+
+function renderSfxSlots() {
+  const list = $('sfxSlotList');
+  if (!connected || !supportsSfx()) {
+    $('sfxSlotsSummary').textContent = '连接设备后读取自定义音效槽位。';
+    list.replaceChildren();
+    return;
+  }
+  const slots = Array.isArray(sfxData?.slots) ? sfxData.slots : [];
+  const totalBytes = slots.reduce((sum, item) => sum + (Number(item.bytes) || 0), 0);
+  $('sfxSlotsSummary').textContent = slots.length
+    ? `已占用 ${slots.length} / ${SFX_MAX_SLOTS} 个槽位 · 共 ${(totalBytes / 1024).toFixed(1)} KiB`
+    : '尚未导入自定义音效；当前使用设备内置水晶和弦提示音。';
+  if (!slots.length) {
+    const empty = document.createElement('p');
+    empty.className = 'field-hint';
+    empty.textContent = '拖入上方音频文件或第三方 .zip 音效包即可上传至槽位 0–15。';
+    list.replaceChildren(empty);
+    return;
+  }
+  const items = slots.map(entry => {
+    const card = document.createElement('div');
+    card.className = 'sfx-slot-item';
+
+    const top = document.createElement('div');
+    top.className = 'sfx-slot-top';
+
+    const title = document.createElement('strong');
+    title.textContent = `槽位 #${entry.slot} · ${getSfxSlotLabel(entry)}`;
+
+    const actions = document.createElement('div');
+    actions.className = 'row';
+
+    const playBtn = document.createElement('button');
+    playBtn.type = 'button';
+    playBtn.className = 'small-btn';
+    playBtn.textContent = '设备试听';
+    playBtn.disabled = busy || !state?.sfx_ok;
+    playBtn.addEventListener('click', () => {
+      perform(`正在设备试听槽位 #${entry.slot}…`, () => sendCommand(`SFX_PLAY ${entry.slot}`), `已播放槽位 #${entry.slot}。`);
+    });
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'small-btn danger';
+    delBtn.textContent = '删除';
+    delBtn.disabled = busy;
+    delBtn.addEventListener('click', () => {
+      if (!confirm(`确定删除音效槽位 #${entry.slot}（${getSfxSlotLabel(entry)}）？`)) return;
+      perform(`正在删除槽位 #${entry.slot}…`, async () => {
+        await sendCommand(`SFX_DELETE ${entry.slot}`);
+        await fetchSfxList();
+      }, `音效槽位 #${entry.slot} 已删除。`);
+    });
+
+    actions.append(playBtn, delBtn);
+    top.append(title, actions);
+
+    const dur = entry.rate ? (entry.samples / entry.rate).toFixed(2) : '0.00';
+    const codecName = entry.codec === SFX_CODEC_IMA_ADPCM ? 'IMA-ADPCM' : 'PCM16';
+    const meta = document.createElement('span');
+    meta.className = 'sfx-slot-meta';
+    meta.textContent = `${dur} 秒 · ${(entry.bytes / 1024).toFixed(1)} KiB · ${codecName} ${(entry.rate / 1000).toFixed(1)} kHz · CRC ${Number(entry.crc32).toString(16).padStart(8, '0')}`;
+
+    card.append(top, meta);
+    return card;
+  });
+  list.replaceChildren(...items);
+}
+
+function buildSlotSelectOptions(selectEl, currentValue) {
+  const slots = Array.isArray(sfxData?.slots) ? sfxData.slots : [];
+  const opts = [new Option('默认 / 内置水晶和弦', '-1')];
+  for (const entry of slots) {
+    const dur = entry.rate ? `${(entry.samples / entry.rate).toFixed(1)}s` : '';
+    opts.push(new Option(`槽位 #${entry.slot} · ${getSfxSlotLabel(entry)} (${dur})`, String(entry.slot)));
+  }
+  if (Number.isInteger(currentValue) && currentValue >= 0 && !slots.some(s => s.slot === currentValue)) {
+    opts.push(new Option(`槽位 #${currentValue}（当前为空）`, String(currentValue)));
+  }
+  selectEl.replaceChildren(...opts);
+  selectEl.value = String(Number.isInteger(currentValue) ? currentValue : -1);
+}
+
+function snapshotBindDrafts() {
+  const draft = new Map();
+  for (const sel of document.querySelectorAll('#sfxBindForm select[data-bind-target]')) {
+    draft.set(sel.dataset.bindTarget, Number(sel.value));
+  }
+  return draft;
+}
+
+function renderSfxBindings(preserveDraft = false) {
+  const baseList = $('sfxBindBaseList');
+  const gameList = $('sfxBindGameList');
+  const addSelect = $('sfxAddGameSelect');
+  const prevDraft = preserveDraft ? snapshotBindDrafts() : new Map();
+
+  const bindings = sfxData?.bindings || { default: -1, tiers: [-1, -1, -1], games: Array(PRESET_GAMES.length).fill(-1) };
+  const baseTargets = [
+    { target: 'default', label: '默认相遇音效', value: bindings.default ?? -1 },
+    { target: 'tier1', label: 'Lv.1 发现同好', value: bindings.tiers?.[0] ?? -1 },
+    { target: 'tier2', label: 'Lv.2 多坑共振', value: bindings.tiers?.[1] ?? -1 },
+    { target: 'tier3', label: 'Lv.3 灵魂同调（本命彩蛋）', value: bindings.tiers?.[2] ?? -1 },
+  ];
+
+  const createBindRow = (target, labelText, initialVal, colorHex = '') => {
+    const row = document.createElement('div');
+    row.className = 'sfx-bind-row';
+
+    const label = document.createElement('label');
+    const selectId = `sfxBind_${target}`;
+    label.htmlFor = selectId;
+    if (colorHex) {
+      const dot = document.createElement('span');
+      dot.className = 'game-dot';
+      dot.style.setProperty('--game-color', colorHex);
+      dot.style.display = 'inline-block';
+      dot.style.marginRight = '7px';
+      dot.setAttribute('aria-hidden', 'true');
+      label.append(dot);
+    }
+    label.append(document.createTextNode(labelText));
+
+    const select = document.createElement('select');
+    select.id = selectId;
+    select.name = selectId;
+    select.dataset.bindTarget = target;
+    select.dataset.sfx = '';
+    select.disabled = !connected || busy || !supportsSfx();
+    buildSlotSelectOptions(select, prevDraft.has(target) ? prevDraft.get(target) : initialVal);
+    select.addEventListener('change', () => {
+      sfxBindEditing = true;
+      updateSfxUi();
+    });
+
+    row.append(label, select);
+    return row;
+  };
+
+  baseList.replaceChildren(...baseTargets.map(item => createBindRow(item.target, item.label, item.value)));
+
+  // Show game bindings for: currently armed radar games + already bound games + user-added games.
+  const armedBits = new Set(getSelectedRadarGameBits());
+  const visibleGames = [];
+  const hiddenGames = [];
+  for (const game of PRESET_GAMES) {
+    const boundVal = Number(bindings.games?.[game.bit] ?? -1);
+    if (armedBits.has(game.bit) || boundVal >= 0 || sfxExtraGameBindings.has(game.id)) {
+      visibleGames.push({ game, boundVal });
+    } else {
+      hiddenGames.push(game);
+    }
+  }
+  if (!visibleGames.length) {
+    const hint = document.createElement('p');
+    hint.className = 'field-hint';
+    hint.textContent = '勾选上方二游标签或点击下方「添加游戏绑定」，即可为对应游戏指定专属提示音。';
+    gameList.replaceChildren(hint);
+  } else {
+    gameList.replaceChildren(...visibleGames.map(({ game, boundVal }) => createBindRow(game.id, game.name, boundVal, game.color)));
+  }
+
+  addSelect.replaceChildren(...hiddenGames.map(g => new Option(g.name, g.id)));
+  addSelect.disabled = !connected || busy || !supportsSfx() || hiddenGames.length === 0;
+  $('sfxAddGameBtn').disabled = addSelect.disabled;
+}
+
+function getAudioPreviewContext() {
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) throw new Error('当前浏览器不支持 Web Audio API，无法解码常规音频（仍可直接导入 .bsfx）。');
+  if (!audioPreviewCtx || audioPreviewCtx.state === 'closed') audioPreviewCtx = new Ctx();
+  return audioPreviewCtx;
+}
+
+async function decodeTrackToBsfx(track) {
+  if (track.encodedBsfx && track.previewPcm) return track;
+  if (track.isBsfx) {
+    const header = parseBsfxHeader(track.bytes);
+    const payload = track.bytes.subarray(24);
+    let previewPcm;
+    if (header.codec === SFX_CODEC_IMA_ADPCM) {
+      previewPcm = decodeImaAdpcm(payload, header.sampleCount, header.initialPredictor, header.initialStepIndex);
+    } else {
+      previewPcm = new Int16Array(header.sampleCount);
+      const dv = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+      for (let i = 0; i < header.sampleCount; i++) previewPcm[i] = dv.getInt16(i * 2, true);
+    }
+    track.encodedBsfx = track.bytes;
+    track.previewPcm = previewPcm;
+    track.previewRate = header.sampleRate;
+    track.durationSec = header.durationSec;
+    return track;
+  }
+
+  const ctx = getAudioPreviewContext();
+  let decoded;
+  try {
+    decoded = await ctx.decodeAudioData(track.bytes.slice().buffer);
+  } catch (err) {
+    throw new Error(`无法解码音频「${track.fileName}」：${err.message || '格式不受当前浏览器支持'}`, { cause: err });
+  }
+
+  const chCount = decoded.numberOfChannels;
+  const monoSrc = new Float32Array(decoded.length);
+  for (let ch = 0; ch < chCount; ch++) {
+    const chData = decoded.getChannelData(ch);
+    for (let i = 0; i < decoded.length; i++) monoSrc[i] += chData[i] / chCount;
+  }
+
+  let resampledFloat = monoSrc;
+  let effectiveRate = decoded.sampleRate;
+  if (decoded.sampleRate !== SFX_STANDARD_SAMPLE_RATE && typeof OfflineAudioContext === 'function') {
+    try {
+      const targetLen = Math.min(
+        SFX_STANDARD_SAMPLE_RATE * SFX_DEFAULT_MAX_SECONDS,
+        Math.max(1, Math.round((decoded.length * SFX_STANDARD_SAMPLE_RATE) / decoded.sampleRate)),
+      );
+      const offline = new OfflineAudioContext(1, targetLen, SFX_STANDARD_SAMPLE_RATE);
+      const buf = offline.createBuffer(1, decoded.length, decoded.sampleRate);
+      buf.copyToChannel(monoSrc, 0);
+      const srcNode = offline.createBufferSource();
+      srcNode.buffer = buf;
+      srcNode.connect(offline.destination);
+      srcNode.start(0);
+      const rendered = await offline.startRendering();
+      resampledFloat = rendered.getChannelData(0);
+      effectiveRate = SFX_STANDARD_SAMPLE_RATE;
+    } catch {}
+  }
+
+  const { pcm, sampleRate, durationSec, clipped } = preparePcm16Mono(resampledFloat, effectiveRate, {
+    targetRate: SFX_STANDARD_SAMPLE_RATE,
+    maxSeconds: SFX_DEFAULT_MAX_SECONDS,
+  });
+  const bsfx = encodeBsfx(pcm, sampleRate);
+  const header = parseBsfxHeader(bsfx);
+  track.encodedBsfx = bsfx;
+  track.previewPcm = decodeImaAdpcm(bsfx.subarray(24), header.sampleCount, header.initialPredictor, header.initialStepIndex);
+  track.previewRate = sampleRate;
+  track.durationSec = durationSec;
+  track.clipped = clipped;
+  return track;
+}
+
+async function auditionTrackInBrowser(track) {
+  await decodeTrackToBsfx(track);
+  const ctx = getAudioPreviewContext();
+  if (ctx.state === 'suspended') await ctx.resume();
+  const buffer = ctx.createBuffer(1, track.previewPcm.length, track.previewRate || SFX_STANDARD_SAMPLE_RATE);
+  const channel = buffer.getChannelData(0);
+  for (let i = 0; i < track.previewPcm.length; i++) channel[i] = track.previewPcm[i] / 32768;
+  const src = ctx.createBufferSource();
+  src.buffer = buffer;
+  src.connect(ctx.destination);
+  src.start();
+}
+
+function buildStageBindSelectOptions(selectEl, currentBind) {
+  const opts = [
+    new Option('仅导入槽位（不改绑定）', ''),
+    new Option('绑定 → 默认相遇音效', 'default'),
+    new Option('绑定 → Lv.1 发现同好', 'tier1'),
+    new Option('绑定 → Lv.2 多坑共振', 'tier2'),
+    new Option('绑定 → Lv.3 灵魂同调彩蛋', 'tier3'),
+  ];
+  for (const game of PRESET_GAMES) {
+    opts.push(new Option(`绑定 → ${game.name}`, game.id));
+  }
+  selectEl.replaceChildren(...opts);
+  selectEl.value = currentBind || '';
+}
+
+function renderStagedSfx() {
+  const panel = $('sfxStagePanel');
+  const list = $('sfxStageList');
+  if (!stagedSfx || !stagedSfx.tracks.length) {
+    panel.hidden = true;
+    list.replaceChildren();
+    updateSfxUi();
+    return;
+  }
+  panel.hidden = false;
+  $('sfxStageTitle').textContent = `待导入：${stagedSfx.name}`;
+  $('sfxStageMeta').textContent = stagedSfx.metaText;
+
+  const rows = stagedSfx.tracks.map((track, idx) => {
+    const item = document.createElement('div');
+    item.className = 'sfx-stage-item';
+
+    const top = document.createElement('div');
+    top.className = 'sfx-slot-top';
+    const titleWrap = document.createElement('label');
+    titleWrap.className = 'inline-check';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = track.selected;
+    cb.addEventListener('change', () => {
+      track.selected = cb.checked;
+      updateSfxUi();
+    });
+    const nameSpan = document.createElement('strong');
+    nameSpan.textContent = track.label;
+    titleWrap.append(cb, nameSpan);
+
+    const infoSpan = document.createElement('span');
+    infoSpan.className = 'sfx-slot-meta';
+    infoSpan.textContent = track.encodedBsfx
+      ? `${track.fileName} · ${track.durationSec.toFixed(2)}s · ${(track.encodedBsfx.byteLength / 1024).toFixed(1)} KiB${track.clipped ? '（已截断至 6 秒）' : ''}`
+      : `${track.fileName} · ${(track.bytes.byteLength / 1024).toFixed(1)} KiB（导入或试听时自动编码）`;
+    top.append(titleWrap, infoSpan);
+
+    const ctrls = document.createElement('div');
+    ctrls.className = 'sfx-stage-controls';
+
+    const slotLabel = document.createElement('span');
+    slotLabel.className = 'field-hint';
+    slotLabel.textContent = '目标槽位';
+
+    const slotSel = document.createElement('select');
+    slotSel.setAttribute('aria-label', `${track.label} 目标槽位`);
+    const occupiedSet = new Set((sfxData?.slots || []).map(s => s.slot));
+    for (let s = 0; s < SFX_MAX_SLOTS; s++) {
+      slotSel.append(new Option(`槽位 #${s}${occupiedSet.has(s) ? '（将覆盖）' : '（空）'}`, String(s)));
+    }
+    slotSel.value = String(track.targetSlot);
+    slotSel.addEventListener('change', () => { track.targetSlot = Number(slotSel.value); });
+
+    const bindSel = document.createElement('select');
+    bindSel.setAttribute('aria-label', `${track.label} 自动绑定目标`);
+    buildStageBindSelectOptions(bindSel, track.bindTarget);
+    bindSel.addEventListener('change', () => { track.bindTarget = bindSel.value; });
+
+    const previewBtn = document.createElement('button');
+    previewBtn.type = 'button';
+    previewBtn.className = 'small-btn';
+    previewBtn.textContent = '浏览器试听';
+    previewBtn.addEventListener('click', async () => {
+      previewBtn.disabled = true;
+      try {
+        await auditionTrackInBrowser(track);
+        infoSpan.textContent = `${track.fileName} · ${track.durationSec.toFixed(2)}s · ${(track.encodedBsfx.byteLength / 1024).toFixed(1)} KiB${track.clipped ? '（已截断至 6 秒）' : ''}`;
+      } catch (err) {
+        message(err.message, 'error');
+      } finally {
+        previewBtn.disabled = false;
+      }
+    });
+
+    ctrls.append(slotLabel, slotSel, bindSel, previewBtn);
+    item.append(top, ctrls);
+    return item;
+  });
+  list.replaceChildren(...rows);
+  updateSfxUi();
+}
+
+function assignInitialSlots(tracks) {
+  const occupied = new Set((sfxData?.slots || []).map(s => s.slot));
+  const free = [];
+  for (let s = 0; s < SFX_MAX_SLOTS; s++) if (!occupied.has(s)) free.push(s);
+  const pool = [...free, ...[...occupied].sort((a, b) => a - b)];
+  tracks.forEach((track, idx) => {
+    track.targetSlot = pool[idx % pool.length] ?? (idx % SFX_MAX_SLOTS);
+    track.selected = idx < SFX_MAX_SLOTS;
+  });
+}
+
+async function loadSfxFiles(files) {
+  if (!files?.length || busy) return;
+  try {
+    const fileArr = Array.from(files);
+    const zipFile = fileArr.find(f => /\.zip$/i.test(f.name) || f.type === 'application/zip' || f.type === 'application/x-zip-compressed');
+    if (zipFile) {
+      const pack = await parseSfxPackZip(await zipFile.arrayBuffer(), zipFile.name);
+      assignInitialSlots(pack.tracks);
+      stagedSfx = {
+        name: pack.name,
+        metaText: pack.mode === 'manifest'
+          ? `第三方兼容包 (${pack.schema}) · 作者：${pack.author} · v${pack.version} · 共 ${pack.tracks.length} 条音效（已自动填充推荐绑定）`
+          : `自由音频包 · 自动识别 ${pack.tracks.length} 条音频 · 可在下方自由挑选槽位与绑定规则`,
+        tracks: pack.tracks,
+      };
+      renderStagedSfx();
+      message(`已解析音效包「${pack.name}」（共 ${pack.tracks.length} 条），可先试听再点击「编码并写入徽章」。`, 'success');
+      return;
+    }
+
+    const tracks = [];
+    for (let i = 0; i < fileArr.length; i++) {
+      const file = fileArr[i];
+      if (!isSfxOrPackFile(file)) {
+        throw new Error(`不支持的文件类型：${file.name}（请选择 .zip 音效包或 .mp3 / .wav / .ogg / .m4a / .bsfx 音频）。`);
+      }
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const isBsfx = /\.bsfx$/i.test(file.name);
+      if (isBsfx) parseBsfxHeader(bytes);
+      tracks.push({
+        id: `file_${i + 1}`,
+        label: file.name.replace(/\.[^.]+$/, ''),
+        fileName: file.name,
+        bytes,
+        isBsfx,
+        bindTarget: '',
+        bindLabel: '',
+      });
+    }
+    assignInitialSlots(tracks);
+    stagedSfx = {
+      name: tracks.length === 1 ? tracks[0].label : `${tracks.length} 条本地音频`,
+      metaText: '支持直接浏览器试听 16 kHz IMA-ADPCM 转换效果，并自由指定槽位与绑定规则。',
+      tracks,
+    };
+    renderStagedSfx();
+    message(`已加入 ${tracks.length} 条待导入音效，可试听或选择绑定后写入徽章。`, 'success');
+  } catch (err) {
+    message(err.message, 'error');
+  } finally {
+    $('sfxFile').value = '';
+  }
+}
+
+function initSfxUi() {
+  $('sfxManifestSample').textContent = SAMPLE_PACK_MANIFEST;
+  $('copyPackManifest').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(SAMPLE_PACK_MANIFEST);
+      message('已复制 badge-sfx-pack-v1 manifest.json 模板到剪贴板。', 'success');
+    } catch {
+      message('浏览器不允许自动写入剪贴板，请直接手动复制下方代码块。', 'error');
+    }
+  });
+  $('sfxEnabled').addEventListener('change', () => {
+    sfxConfigEditing = true;
+    updateSfxUi();
+  });
+  $('sfxVolume').addEventListener('input', () => {
+    sfxConfigEditing = true;
+    $('sfxVolumeOut').textContent = `${$('sfxVolume').value}%`;
+    updateSfxUi();
+  });
+  $('sfxConfigForm').addEventListener('submit', event => {
+    event.preventDefault();
+    if (!connected || busy || !supportsSfx()) return;
+    const enabled = $('sfxEnabled').checked;
+    const volume = Math.max(0, Math.min(100, Math.round(Number($('sfxVolume').value))));
+    perform('正在保存音效开关与音量…', async () => {
+      await sendCommand(`SFX_CONFIG ${enabled ? 1 : 0} ${volume}`);
+      sfxConfigEditing = false;
+      await fetchSfxList();
+    }, enabled ? `雷达提示音已开启（音量 ${volume}%）。` : '雷达提示音已静音。');
+  });
+  $('playChime1').addEventListener('click', () => perform('正在试听内置 Lv.1 提示音…', () => sendCommand('SFX_PLAY -1'), '已播放内置 Lv.1 水晶提示音。'));
+  $('playChime2').addEventListener('click', () => perform('正在试听内置 Lv.2 提示音…', () => sendCommand('SFX_PLAY -2'), '已播放内置 Lv.2 共振和弦。'));
+  $('playChime3').addEventListener('click', () => perform('正在试听内置 Lv.3 提示音…', () => sendCommand('SFX_PLAY -3'), '已播放内置 Lv.3 灵魂同调和弦。'));
+  $('sfxFile').addEventListener('change', event => void loadSfxFiles(event.target.files));
+  $('clearStagedSfx').addEventListener('click', () => {
+    stagedSfx = null;
+    renderStagedSfx();
+  });
+  $('uploadStagedSfx').addEventListener('click', () => {
+    if (!stagedSfx || !connected || busy || !supportsSfx()) return;
+    const selectedTracks = stagedSfx.tracks.filter(t => t.selected);
+    if (!selectedTracks.length) {
+      message('请至少勾选 1 条待导入音效。', 'error');
+      return;
+    }
+    const usedSlots = new Set();
+    for (const track of selectedTracks) {
+      if (usedSlots.has(track.targetSlot)) {
+        message(`槽位 #${track.targetSlot} 被多条音效重复选中，请为它们分配不同槽位。`, 'error');
+        return;
+      }
+      usedSlots.add(track.targetSlot);
+    }
+    perform(`正在编码并写入 ${selectedTracks.length} 条音效…`, async () => {
+      for (let i = 0; i < selectedTracks.length; i++) {
+        const track = selectedTracks[i];
+        message(`正在编码并上传 (${i + 1}/${selectedTracks.length})：${track.label} → 槽位 #${track.targetSlot}…`);
+        await decodeTrackToBsfx(track);
+        await badgeSerial.uploadSfx(track.targetSlot, track.encodedBsfx);
+        rememberSfxSlotLabel(sfxCrc32(track.encodedBsfx), track.label, stagedSfx.name);
+        if (track.bindTarget) {
+          await sendCommand(`SFX_BIND ${track.bindTarget} ${track.targetSlot}`);
+        }
+      }
+      stagedSfx = null;
+      sfxBindEditing = false;
+      renderStagedSfx();
+      await fetchSfxList();
+    }, `已成功写入 ${selectedTracks.length} 条自定义音效并更新绑定！`);
+  });
+  $('refreshSfxList').addEventListener('click', () => perform('正在读取设备音效库…', fetchSfxList, '设备音效库已刷新。'));
+  $('sfxAddGameBtn').addEventListener('click', () => {
+    const slug = $('sfxAddGameSelect').value;
+    if (!slug) return;
+    sfxExtraGameBindings.add(slug);
+    sfxBindEditing = true;
+    renderSfxBindings(true);
+    updateSfxUi();
+  });
+  $('sfxBindForm').addEventListener('submit', event => {
+    event.preventDefault();
+    if (!connected || busy || !supportsSfx()) return;
+    const selects = [...document.querySelectorAll('#sfxBindForm select[data-bind-target]')];
+    const currentBindings = sfxData?.bindings || { default: -1, tiers: [-1, -1, -1], games: Array(PRESET_GAMES.length).fill(-1) };
+    const changes = [];
+    for (const sel of selects) {
+      const target = sel.dataset.bindTarget;
+      const desired = Number(sel.value);
+      let existing = -1;
+      if (target === 'default') existing = Number(currentBindings.default ?? -1);
+      else if (target === 'tier1') existing = Number(currentBindings.tiers?.[0] ?? -1);
+      else if (target === 'tier2') existing = Number(currentBindings.tiers?.[1] ?? -1);
+      else if (target === 'tier3') existing = Number(currentBindings.tiers?.[2] ?? -1);
+      else {
+        const g = GAME_BY_ID.get(target);
+        if (g) existing = Number(currentBindings.games?.[g.bit] ?? -1);
+      }
+      if (desired !== existing) changes.push({ target, slot: desired });
+    }
+    if (!changes.length) {
+      sfxBindEditing = false;
+      updateSfxUi();
+      message('当前音效绑定与设备一致，无需更新。');
+      return;
+    }
+    perform(`正在保存 ${changes.length} 项音效绑定…`, async () => {
+      for (const ch of changes) {
+        await sendCommand(`SFX_BIND ${ch.target} ${ch.slot}`);
+      }
+      sfxBindEditing = false;
+      await fetchSfxList();
+    }, `已保存 ${changes.length} 项音效绑定规则到徽章。`);
+  });
+  renderSfxSlots();
+  renderSfxBindings();
 }
 $('connect').addEventListener('click',connectBadge);
 $('firmwareFile').addEventListener('change',selectFirmware);
@@ -2768,28 +5223,187 @@ async function poll() {
   if (!badgeSerial.open || busy || pollPromise) return;
   pollPromise=(async()=>{
     await refreshStatus(true);
+    if (supportsRadar() && !state.radar_time_synced && !clockSyncAttempted) {
+      clockSyncAttempted = true;
+      await sendCommand(`TIME ${Math.floor(Date.now() / 1000)}`);
+      await refreshStatus(true);
+    }
+    if (supportsRadar() && state.radar_encounter_count !== lastSyncedEncounterCount) await fetchRadarLog();
+    if (supportsRadar() && typeof state.radar_uid === 'string') {
+      const countsKey = `${state.radar_muted_count ?? 0}:${state.radar_whitelist_count ?? 0}:${state.radar_encounter_count ?? 0}`;
+      if (countsKey !== lastSyncedPeerCounts) await fetchRadarPeers();
+    }
+    if (supportsSfx() && state.sfx_slot_mask !== lastSyncedSfxMask) await fetchSfxList();
     if (menuVisible() && menuAttempt !== menuKey()) await readMenu();
   })().catch(error=>{if (connected) message(error.message,'error');});
   try { await pollPromise; } finally { pollPromise=null; }
 }
+/* ── 5-Workspace Tab Switcher (hidden="until-found" + beforematch + Hash Routing) ── */
+const WORKSPACE_HASH_ALIASES = Object.freeze({
+  gallery: 'gallery',
+  studio: 'gallery',
+  library: 'gallery',
+  radar: 'radar',
+  sfx: 'sfx',
+  device: 'device',
+  slideshow: 'device',
+  power: 'device',
+  animation: 'device',
+  menu: 'device',
+  firmware: 'firmware',
+  firmwareUpdate: 'firmware',
+});
+const workspaceTablist = $('workspaceTabs');
+const workspacePanelsWrap = $('workspacePanels');
+const workspaceTabButtons = [...workspaceTablist.querySelectorAll('[role="tab"]')];
+const workspacePanels = [...workspacePanelsWrap.querySelectorAll('[role="tabpanel"]')];
+let activeWorkspace = 'gallery';
+
+function resolveWorkspaceFromHash(hashText) {
+  const clean = String(hashText || '').replace(/^#/, '');
+  return WORKSPACE_HASH_ALIASES[clean] || null;
+}
+
+function updateTabBadges() {
+  const gal = $('tabBadgeGallery');
+  const rad = $('tabBadgeRadar');
+  const sfx = $('tabBadgeSfx');
+  if (!connected || !state) {
+    gal.hidden = true;
+    rad.hidden = true;
+    sfx.hidden = true;
+    return;
+  }
+  gal.hidden = false;
+  gal.textContent = String(state.image_count ?? state.slots?.length ?? 0);
+  gal.className = 'tab-badge';
+
+  if (supportsRadar()) {
+    rad.hidden = false;
+    const live = state.radar_enabled && state.radar_ble_ok;
+    rad.textContent = live ? (state.radar_nearby_count > 0 ? `${state.radar_nearby_count}人` : 'ON') : 'OFF';
+    rad.className = 'tab-badge' + (live ? ' is-live' : '');
+  } else {
+    rad.hidden = true;
+  }
+
+  if (supportsSfx()) {
+    sfx.hidden = false;
+    const active = state.sfx_ok && state.sfx_enabled;
+    sfx.textContent = active ? `${state.sfx_volume}%` : '静音';
+    sfx.className = 'tab-badge' + (active ? ' is-live' : '');
+  } else {
+    sfx.hidden = true;
+  }
+}
+
+function activateWorkspace(key, { updateHistory = false, scrollTop = true, focusTab = false } = {}) {
+  const nextKey = WORKSPACE_HASH_ALIASES[key] || 'gallery';
+  const changed = nextKey !== activeWorkspace;
+  activeWorkspace = nextKey;
+
+  let activeBtn = null;
+  for (const btn of workspaceTabButtons) {
+    const selected = btn.dataset.tab === nextKey;
+    btn.setAttribute('aria-selected', String(selected));
+    btn.tabIndex = selected ? 0 : -1;
+    if (selected) activeBtn = btn;
+  }
+  for (const panel of workspacePanels) {
+    const isTarget = panel.dataset.panel === nextKey;
+    if (isTarget) {
+      panel.removeAttribute('hidden');
+    } else {
+      panel.hidden = 'until-found';
+    }
+  }
+  if (activeBtn) {
+    try {
+      activeBtn.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' });
+    } catch {
+      activeBtn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+    if (focusTab) activeBtn.focus({ preventScroll: true });
+  }
+  if (updateHistory && location.hash !== '#' + nextKey) {
+    try { history.pushState({ workspace: nextKey }, '', '#' + nextKey); } catch {}
+  }
+  if (scrollTop && changed && window.scrollY > 120) {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+}
+
+function initWorkspaceTabs() {
+  const narrowMedia = window.matchMedia('(max-width: 980px)');
+  const syncOrientation = () => {
+    workspaceTablist.setAttribute('aria-orientation', narrowMedia.matches ? 'horizontal' : 'vertical');
+  };
+  syncOrientation();
+  narrowMedia.addEventListener?.('change', syncOrientation);
+
+  for (const btn of workspaceTabButtons) {
+    btn.addEventListener('click', () => {
+      activateWorkspace(btn.dataset.tab, { updateHistory: true, scrollTop: true });
+    });
+  }
+
+  // Selection-by-activation keyboard navigation (since switching changes URL hash & layout height)
+  workspaceTablist.addEventListener('keydown', event => {
+    const currentIdx = workspaceTabButtons.indexOf(document.activeElement);
+    if (currentIdx < 0) return;
+    const horizontal = narrowMedia.matches;
+    const prevKey = horizontal ? 'ArrowLeft' : 'ArrowUp';
+    const nextKey = horizontal ? 'ArrowRight' : 'ArrowDown';
+    let targetIdx = -1;
+    if (event.key === nextKey) targetIdx = (currentIdx + 1) % workspaceTabButtons.length;
+    else if (event.key === prevKey) targetIdx = (currentIdx - 1 + workspaceTabButtons.length) % workspaceTabButtons.length;
+    else if (event.key === 'Home') targetIdx = 0;
+    else if (event.key === 'End') targetIdx = workspaceTabButtons.length - 1;
+    else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      activateWorkspace(workspaceTabButtons[currentIdx].dataset.tab, { updateHistory: true, scrollTop: true });
+      return;
+    } else return;
+
+    event.preventDefault();
+    for (let i = 0; i < workspaceTabButtons.length; i++) {
+      workspaceTabButtons[i].tabIndex = i === targetIdx ? 0 : -1;
+    }
+    workspaceTabButtons[targetIdx].focus();
+  });
+
+  // Restore focus stop to selected tab when focus leaves the tablist
+  workspaceTablist.addEventListener('focusout', event => {
+    if (workspaceTablist.contains(event.relatedTarget)) return;
+    for (const btn of workspaceTabButtons) {
+      btn.tabIndex = btn.dataset.tab === activeWorkspace ? 0 : -1;
+    }
+  });
+
+  // Synchronize selected tab when browser Find-in-Page reveals a hidden="until-found" panel
+  workspacePanelsWrap.addEventListener('beforematch', event => {
+    const matchedPanel = event.target instanceof Element ? event.target.closest('.workspace-panel') : null;
+    if (matchedPanel?.dataset.panel) {
+      activateWorkspace(matchedPanel.dataset.panel, { updateHistory: true, scrollTop: false });
+    }
+  });
+
+  const syncFromHash = () => {
+    const fromHash = resolveWorkspaceFromHash(location.hash);
+    if (fromHash) activateWorkspace(fromHash, { updateHistory: false, scrollTop: false });
+  };
+  window.addEventListener('hashchange', syncFromHash);
+  window.addEventListener('popstate', syncFromHash);
+
+  const initial = resolveWorkspaceFromHash(location.hash) || 'gallery';
+  activateWorkspace(initial, { updateHistory: false, scrollTop: false });
+}
+
+initRadarUi();
+initSfxUi();
+initWorkspaceTabs();
 updateControls();
 setInterval(poll,3000);
-</script>
-<script>
-'use strict';
-const jumpLinks = [...document.querySelectorAll('.jump a')];
-const jumpSections = jumpLinks.map(link => document.querySelector(link.getAttribute('href'))).filter(Boolean);
-if (jumpSections.length && 'IntersectionObserver' in window) {
-  const mark = id => {
-    for (const link of jumpLinks) link.toggleAttribute('aria-current', link.getAttribute('href') === '#' + id);
-  };
-  const observer = new IntersectionObserver(entries => {
-    const visible = entries.filter(entry => entry.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
-    if (visible) mark(visible.target.id);
-  }, { rootMargin: '-20% 0px -55% 0px', threshold: [0.1, 0.25, 0.5] });
-  for (const section of jumpSections) observer.observe(section);
-  mark(jumpSections[0].id);
-}
 </script>
 </body>
 </html>
