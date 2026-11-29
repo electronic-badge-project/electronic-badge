@@ -2298,10 +2298,9 @@ html:not(.is-cinema-ready) .cap-live .live-console {
   transform-origin: left center;
   position: absolute;
   inset-inline: 0;
-  bottom: -.1em;
-  height: .065em;
+  inset-block-end: -.13em;
+  border-block-end: max(2px, .065em) solid #fff;
   border-radius: 1em;
-  background: #fff;
 }
 
 #radar-game {
@@ -2310,5 +2309,7 @@ html:not(.is-cinema-ready) .cap-live .live-console {
 }
 
 .cap-radar .cap-title {
+  text-align: start;
+  margin-block-end: .15em;
   text-wrap: wrap;
 }
