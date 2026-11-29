@@ -26,6 +26,76 @@ export function crc32(bytes) {
   return (c ^ 0xffffffff) >>> 0;
 }
 
+const BDGJ1_MARKER = [0xff, 0xfe, 0x00, 0x0f, 0x42, 0x44, 0x47, 0x4a, 0x31];
+
+// Wrap a raw SOI..EOI JPEG in the firmware's 19-byte BDGJ1 length+CRC header.
+export function tagBadgeJpeg(jpeg) {
+  if (
+    !(jpeg instanceof Uint8Array) ||
+    jpeg.byteLength < 4 ||
+    jpeg[0] !== 0xff ||
+    jpeg[1] !== 0xd8 ||
+    jpeg[jpeg.byteLength - 2] !== 0xff ||
+    jpeg[jpeg.byteLength - 1] !== 0xd9
+  ) {
+    throw new Error("浏览器返回了无效 JPEG 数据。");
+  }
+  const tagged = new Uint8Array(jpeg.byteLength + 17);
+  tagged.set(jpeg.subarray(0, 2), 0);
+  tagged.set(BDGJ1_MARKER, 2);
+  const view = new DataView(tagged.buffer);
+  view.setUint32(11, tagged.byteLength, true);
+  // Bytes 15..18 are zero-initialized by Uint8Array, matching firmware normalization.
+  tagged.set(jpeg.subarray(2), 19);
+  view.setUint32(15, crc32(tagged), true);
+  return tagged;
+}
+
+// Compute the internal BDGJ1 CRC (bytes 15..18 normalized to zero) reusing crc32().
+export function normalizedJpegCRC(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength < 19) return 0;
+  const normalized = bytes.slice();
+  normalized.fill(0, 15, 19);
+  return crc32(normalized);
+}
+
+// Verify a downloaded slot JPEG against BDGJ1 integrity and the device catalog.
+// Separates catalog integrity from screen display currency so a saved overwrite whose
+// screen switch failed can still be previewed with an explicit stale-display notice.
+export function verifyTaggedJpegReadback({ bytes, transferCrc, catalogEntry, state, slot }) {
+  if (
+    !(bytes instanceof Uint8Array) ||
+    bytes.byteLength < 21 ||
+    bytes[0] !== 0xff ||
+    bytes[1] !== 0xd8 ||
+    bytes[2] !== 0xff ||
+    bytes[3] !== 0xfe ||
+    bytes[4] !== 0x00 ||
+    bytes[5] !== 0x0f ||
+    String.fromCharCode(...bytes.subarray(6, 11)) !== "BDGJ1" ||
+    new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(11, true) !== bytes.byteLength ||
+    bytes[bytes.byteLength - 2] !== 0xff ||
+    bytes[bytes.byteLength - 1] !== 0xd9
+  ) {
+    throw new Error("设备返回了无效的带校验 JPEG 图片。");
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const storedCrc = view.getUint32(15, true);
+  if (normalizedJpegCRC(bytes) !== storedCrc) {
+    throw new Error("JPEG 文件内部 CRC 校验失败，请重新读取。");
+  }
+  if (!catalogEntry || catalogEntry.crc32 !== transferCrc || catalogEntry.bytes !== bytes.byteLength) {
+    throw new Error("JPEG 文件与设备目录的 CRC 或长度不一致，请刷新目录后重试。");
+  }
+  const displayStale = Boolean(
+    state &&
+    state.current === slot &&
+    Number.isInteger(state.current_crc32) &&
+    state.current_crc32 !== transferCrc
+  );
+  return { storedCrc, transferCrc, bytesLength: bytes.byteLength, displayStale };
+}
+
 // Parse firmware post-commit partial failure: "ERR saved_display_failed 3" / "ERR saved_preferences_write 3".
 export function parseSavedUploadError(line) {
   const match = /^ERR (saved_[a-z0-9_]+) ([0-9]+)$/.exec(line);

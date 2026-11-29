@@ -2447,6 +2447,8 @@ import {
 import {
   BadgeSerial,
   crc32,
+  tagBadgeJpeg,
+  verifyTaggedJpegReadback,
 } from './badge_serial.mjs';
 
 const $ = id => document.getElementById(id);
@@ -2895,7 +2897,13 @@ function renderCatalog(catalog) {
     button.addEventListener('click', () => {
       if (busy) return;
       selected = item.slot; clearSaved(); updateControls();
-      perform('正在从徽章读取槽位 ' + item.slot + '…', () => readImage(item.slot), '已从设备读取 JPEG 图片，完整性校验通过。');
+      perform(
+        '正在从徽章读取槽位 ' + item.slot + '…',
+        () => readImage(item.slot),
+        res => res?.displayStale
+          ? '图片已保存且校验通过，屏幕当前仍显示上一张（可点击「显示此槽位」重试切换）。'
+          : '已从设备读取 JPEG 图片，完整性校验通过。'
+      );
     });
     container.append(button); slotButtons.set(item.slot, button);
   }
@@ -3096,7 +3104,12 @@ function updateControls() {
   if (selected === null) $('selectedInfo').textContent = '点击已保存的图片，从设备读取 JPEG 预览。';
   else if (!connected) $('selectedInfo').textContent = '设备未连接；预览可能不是最新状态。';
   else if (!occupied(selected)) $('selectedInfo').textContent = '所选 ID 当前为空；上传到自动分配可使用最小空 ID。';
-  else $('selectedInfo').textContent = (state.current === selected ? '正在显示' : '已保存') + (savedSlot === selected ? ' · CRC ' + savedCRC.toString(16).padStart(8,'0') : ' · 尚未读取预览');
+  else {
+    const entry = galleryImages.find(item => item.slot === selected);
+    const displayStale = state.current === selected && Number.isInteger(state.current_crc32) && entry && state.current_crc32 !== entry.crc32;
+    const statusLabel = displayStale ? '已保存（屏幕仍显示上一张）' : (state.current === selected ? '正在显示' : '已保存');
+    $('selectedInfo').textContent = statusLabel + (savedSlot === selected ? ' · CRC ' + savedCRC.toString(16).padStart(8,'0') : ' · 尚未读取预览');
+  }
   renderGallerySelection();
   updateRadarUi();
   updateSfxUi();
@@ -3109,7 +3122,10 @@ function renderState(next) {
   state = next;
   connected = true;
   if (reconnected && batteryPowerOffRequested) batteryPowerOffRequested = false;
-  if (savedSlot !== null && (!occupied(savedSlot) || (next.current === savedSlot && next.current_crc32 !== savedCRC))) clearSaved('图片已更新，请重新读取预览');
+  if (savedSlot !== null) {
+    const savedEntry = galleryImages.find(item => item.slot === savedSlot);
+    if (!savedEntry || savedEntry.crc32 !== savedCRC) clearSaved('图片已更新，请重新读取预览');
+  }
   if (selected === null && next.current >= 0) selected = next.current;
   const mib = value => (value / 1048576).toFixed(1) + ' MiB';
   $('slotCount').textContent = next.image_count + ' 张 · 已用 ' + mib(next.storage_used_bytes) + ' / ' + mib(next.storage_total_bytes) + ' · 可用 ' + mib(next.storage_free_bytes) + '（保留 ' + mib(next.storage_reserve_bytes) + '）';
@@ -3226,7 +3242,7 @@ async function perform(label, action, success, requireMenu=false, disconnectAfte
   message(label);
   try {
     if (pollPromise) await pollPromise;
-    await action();
+    const actionResult = await action();
     if (disconnectAfter) {
       batteryPowerOffRequested = true;
       connected = false;
@@ -3237,7 +3253,8 @@ async function perform(label, action, success, requireMenu=false, disconnectAfte
     }
     if (requireMenu && !menuVisible()) throw new Error('设备菜单未打开或屏幕已熄灭，请先打开菜单再读取。');
     if (menuVisible()) await readMenu();
-    if (success) message(success, 'success');
+    const successText = typeof success === 'function' ? success(actionResult) : success;
+    if (successText) message(successText, 'success');
   } catch (error) {
     if (/断开|超时|读取失败|写入失败|未连接|串口协议/.test(error.message)) {
       await badgeSerial.close();
@@ -3418,12 +3435,7 @@ async function encodeJpeg() {
   ctx.beginPath(); ctx.arc(SIZE/2,SIZE/2,233,0,Math.PI*2); ctx.clip(); ctx.drawImage(crop,0,0);
   const blob=await new Promise((resolve,reject)=>output.toBlob(value=>value?resolve(value):reject(new Error('浏览器无法生成 JPEG 图片。')),'image/jpeg',0.85));
   const jpeg=new Uint8Array(await blob.arrayBuffer());
-  if (jpeg[0]!==0xff || jpeg[1]!==0xd8 || jpeg[jpeg.length-2]!==0xff || jpeg[jpeg.length-1]!==0xd9) throw new Error('浏览器返回了无效 JPEG 数据。');
-  const tagged=new Uint8Array(jpeg.length+17); tagged.set(jpeg.subarray(0,2));
-  tagged.set([0xff,0xfe,0x00,0x0f,0x42,0x44,0x47,0x4a,0x31],2);
-  new DataView(tagged.buffer).setUint32(11,tagged.length,true); tagged.set(jpeg.subarray(2),19);
-  new DataView(tagged.buffer).setUint32(15,crc32(tagged),true);
-  return tagged;
+  return tagBadgeJpeg(jpeg);
 }
 async function readFrame(command, context) {
   const result=await badgeSerial.data(command,FRAME_BYTES);
@@ -3438,29 +3450,18 @@ async function readFrame(command, context) {
   context.putImageData(pixels,0,0);
   return result.crc;
 }
-function normalizedJpegCRC(bytes) {
-  let crc=0xffffffff;
-  for(let i=0;i<bytes.length;i++) {
-    const byte=i>=15&&i<19?0:bytes[i];
-    crc=crcTable[(crc^byte)&255]^(crc>>>8);
-  }
-  return (crc^0xffffffff)>>>0;
-}
 async function readImage(slot) {
   const result=await badgeSerial.data('GET '+slot);
   const bytes=result.bytes;
-  if(bytes.length<21||bytes[0]!==0xff||bytes[1]!==0xd8||bytes[2]!==0xff||bytes[3]!==0xfe||bytes[4]!==0||bytes[5]!==15||String.fromCharCode(...bytes.subarray(6,11))!=='BDGJ1'||new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength).getUint32(11,true)!==bytes.length||bytes[bytes.length-2]!==0xff||bytes[bytes.length-1]!==0xd9) throw new Error('设备返回了无效的带校验 JPEG 图片。');
-  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength), storedCRC=view.getUint32(15,true);
-  if(normalizedJpegCRC(bytes)!==storedCRC) throw new Error('JPEG 文件内部 CRC 校验失败，请重新读取。');
   const catalogEntry=galleryImages.find(item=>item.slot===slot);
-  if(!catalogEntry||catalogEntry.crc32!==result.crc||catalogEntry.bytes!==bytes.length||(state.current===slot&&state.current_crc32!==result.crc)) throw new Error('JPEG 文件与设备目录的 CRC 或长度不一致，请刷新目录后重试。');
+  const check=verifyTaggedJpegReadback({ bytes, transferCrc: result.crc, catalogEntry, state, slot });
   const bitmap=await createImageBitmap(new Blob([bytes],{type:'image/jpeg'}));
   if(bitmap.width!==SIZE||bitmap.height!==SIZE){bitmap.close();throw new Error('设备 JPEG 尺寸不是 466 × 466。');}
   savedCtx.clearRect(0,0,SIZE,SIZE); savedCtx.drawImage(bitmap,0,0); bitmap.close();
   savedSlot=slot; savedCRC=result.crc;
   $('savedPlaceholder').hidden=true;
   updateControls();
-  return savedCRC;
+  return check;
 }
 async function readMenu() {
   if (!menuVisible()) return;
@@ -3522,7 +3523,13 @@ $('delete').addEventListener('click',()=>{
 });
 $('next').addEventListener('click',()=>perform('正在切换下一张…',()=>sendCommand('NEXT'),'已切换下一张图片。'));
 $('previous').addEventListener('click',()=>perform('正在返回播放历史上一张…',()=>sendCommand('PREVIOUS'),'已返回实际播放历史上一张。'));
-$('readback').addEventListener('click',()=>perform('正在从设备重新读取图片…',()=>readImage(selected),'设备图片读取完成，CRC 校验通过。'));
+$('readback').addEventListener('click',()=>perform(
+  '正在从设备重新读取图片…',
+  ()=>readImage(selected),
+  res => res?.displayStale
+    ? '图片已保存且校验通过，屏幕当前仍显示上一张（可点击「显示此槽位」重试切换）。'
+    : '设备图片读取完成，CRC 校验通过。'
+));
 $('sleep').addEventListener('click',()=>{
   const sleeping=!state.sleeping;
   const powerOff = sleeping && willSleepPowerOff();

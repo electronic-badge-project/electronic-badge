@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import {
   BadgeSerial,
   crc32,
+  tagBadgeJpeg,
+  normalizedJpegCRC,
+  verifyTaggedJpegReadback,
   parseSavedUploadError,
   UPLOAD_CHUNK_BYTES,
 } from "../docs/console/badge_serial.mjs";
@@ -66,6 +69,67 @@ function createMockPort(onHostWrite) {
 test("crc32 matches standard IEEE 802.3 test vector", () => {
   assert.equal(crc32(enc.encode("123456789")), 0xcbf43926);
   assert.equal(crc32(new Uint8Array(0)), 0x00000000);
+});
+
+test("tagBadgeJpeg, normalizedJpegCRC, and verifyTaggedJpegReadback round-trip cleanly", () => {
+  const rawJpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x11, 0x22, 0x33, 0x44, 0xff, 0xd9]);
+  const tagged = tagBadgeJpeg(rawJpeg);
+  assert.equal(tagged.byteLength, rawJpeg.byteLength + 17);
+
+  const view = new DataView(tagged.buffer);
+  const storedCrc = view.getUint32(15, true);
+  assert.equal(normalizedJpegCRC(tagged), storedCrc);
+  const transferCrc = crc32(tagged);
+
+  // Normal match (catalog + screen both match new image)
+  const ok = verifyTaggedJpegReadback({
+    bytes: tagged,
+    transferCrc,
+    catalogEntry: { slot: 3, bytes: tagged.byteLength, crc32: transferCrc },
+    state: { current: 3, current_crc32: transferCrc },
+    slot: 3,
+  });
+  assert.equal(ok.storedCrc, storedCrc);
+  assert.equal(ok.displayStale, false);
+
+  // Overwrote current slot, but display switch failed: catalog matches new JPEG, screen still shows old CRC
+  const stale = verifyTaggedJpegReadback({
+    bytes: tagged,
+    transferCrc,
+    catalogEntry: { slot: 3, bytes: tagged.byteLength, crc32: transferCrc },
+    state: { current: 3, current_crc32: (transferCrc ^ 0x12345678) >>> 0 },
+    slot: 3,
+  });
+  assert.equal(stale.storedCrc, storedCrc);
+  assert.equal(stale.displayStale, true);
+
+  // Rejects corrupted payload byte (internal stored CRC mismatch)
+  const corrupted = tagged.slice();
+  corrupted[21] ^= 0x01;
+  assert.throws(
+    () =>
+      verifyTaggedJpegReadback({
+        bytes: corrupted,
+        transferCrc: crc32(corrupted),
+        catalogEntry: { slot: 3, bytes: corrupted.byteLength, crc32: crc32(corrupted) },
+        state: { current: 3, current_crc32: crc32(corrupted) },
+        slot: 3,
+      }),
+    /内部 CRC 校验失败/
+  );
+
+  // Rejects catalog length or CRC mismatch
+  assert.throws(
+    () =>
+      verifyTaggedJpegReadback({
+        bytes: tagged,
+        transferCrc,
+        catalogEntry: { slot: 3, bytes: tagged.byteLength + 1, crc32: transferCrc },
+        state: { current: 3, current_crc32: transferCrc },
+        slot: 3,
+      }),
+    /目录的 CRC 或长度不一致/
+  );
 });
 
 test("parseSavedUploadError parses post-commit display/NVS errors cleanly", () => {
