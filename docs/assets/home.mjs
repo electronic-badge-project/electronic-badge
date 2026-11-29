@@ -719,6 +719,8 @@ function setupStage() {
 
   const baked = [null, null, null, null];
   window.__badgeBaked = baked;
+  let radarEntryTurns = 0;
+  let radarEntryElapsed = 1;
   let effect = { name: "place", dark: false, turns: 0 };
 
   const firstPhoto = document.querySelector(".stage-fallback");
@@ -1014,7 +1016,21 @@ function setupStage() {
         window.__badgeError = `${error.message} effect=live-paused`;
       }
     } else {
+      const previous = effect;
       effect = effectAt(shown, playing ? clock : 0, placeTurnRad / (Math.PI * 2));
+      if (effect.mode === "radar") {
+        if (previous.name === "spin" && playing) {
+          radarEntryTurns = wrapAnglePi(previous.turns * Math.PI * 2) / (Math.PI * 2);
+          radarEntryElapsed = 0;
+        } else if (previous.mode !== "radar" || !playing) {
+          radarEntryElapsed = 1;
+        } else {
+          radarEntryElapsed += dt;
+        }
+        const t = clamp01(radarEntryElapsed / 0.48);
+        effect.turns = radarEntryTurns * (1 - t) ** 3;
+        effect.overlayOpacity = clamp01((radarEntryElapsed - 0.36) / 0.28);
+      }
       try {
         paintScreen(screenContext, effect);
         texture.needsUpdate = true;
@@ -1168,7 +1184,7 @@ function effectAt(orbit, clock, smoothHeroTurns = 0) {
   if (orbit < 0.87) {
     return {
       name: "radar",
-      index: 0,
+      index: 3,
       mode: "radar",
       phase: clock > 0 ? (clock % 3.2) / 3.2 : 0.35,
       brightness: 1,
@@ -1207,7 +1223,8 @@ function paintScreen(context, effect) {
     return;
   }
   if (effect.mode === "radar") {
-    drawRadarBeat(context, current, effect.phase);
+    drawRotated(context, current, effect.turns);
+    drawRadarBeat(context, effect.phase, effect.overlayOpacity);
     return;
   }
   if (effect.mode === "live-ready") {
@@ -1232,9 +1249,10 @@ function paintScreen(context, effect) {
 }
 
 // Lightweight Lv.3 Soul Sync encounter preview for Hero Beat 06 (keeps full simulator lazy-loaded)
-function drawRadarBeat(ctx, image, phase) {
-  if (image) ctx.drawImage(image, 0, 0, 512, 512);
+function drawRadarBeat(ctx, phase, opacity) {
+  if (!opacity) return;
   ctx.save();
+  ctx.globalAlpha = opacity;
   ctx.scale(512 / 466, 512 / 466);
 
   // Expanding additive aurora resonance rings
