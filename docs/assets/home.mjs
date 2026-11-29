@@ -120,7 +120,7 @@ function setupStage() {
 
   const BEAT_TARGETS = [0.17, 0.30, 0.43, 0.56, 0.69, 0.81, 0.94];
   const BEAT_IDS = ["place", "fade", "slide", "ripple", "spin", "radar-beat", "try-live"];
-  const DEFAULT_DRAG_HINT = "拖动徽章可 360° 翻转查看机身与声学开孔 · 滚动浏览演示";
+  const DEFAULT_DRAG_HINT = "拖动徽章看看背面，往下滚动继续看演示";
 
   // Declare all mutable state up front (no TDZ hazards from synchronous image-load callbacks)
   let clock = 0;
@@ -520,7 +520,7 @@ function setupStage() {
           }
         } else {
           frame.dataset.cursor = "grab";
-          if (dragHint) dragHint.textContent = "按住任意位置拖动 · 360° 查看 CNC 外壳、侧键与声学开孔";
+          if (dragHint) dragHint.textContent = "按住徽章拖动，看看侧面和背面";
         }
       }
       ensureLoop();

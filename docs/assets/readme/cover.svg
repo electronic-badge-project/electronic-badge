@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 420" role="img" aria-labelledby="title desc">
+<title id="title">Picture Badge · USB 图片徽章</title><desc id="desc">暖白色封面上，一枚银色圆屏徽章显示海面落日插画。</desc>
+<defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#141a24"/>
+      <stop offset="0.38" stop-color="#5c3b4a"/>
+      <stop offset="0.58" stop-color="#e09262"/>
+      <stop offset="0.74" stop-color="#f6d7b0"/>
+      <stop offset="1" stop-color="#16343c"/>
+    </linearGradient>
+    <radialGradient id="sun" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#fff8ea"/>
+      <stop offset="0.42" stop-color="#ffe1b5"/>
+      <stop offset="1" stop-color="#ffe1b5" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2c6d74"/>
+      <stop offset="1" stop-color="#102226"/>
+    </linearGradient>
+  
+<linearGradient id="paper" x2="1" y2=".3"><stop stop-color="#f6f1e6"/><stop offset="1" stop-color="#eae1cf"/></linearGradient>
+<linearGradient id="rim" x2=".85" y2="1"><stop stop-color="#514f48"/><stop offset=".24" stop-color="#eeece3"/><stop offset=".48" stop-color="#94958d"/><stop offset=".76" stop-color="#f3f1e8"/><stop offset="1" stop-color="#545750"/></linearGradient>
+<clipPath id="display"><circle cx="838" cy="196" r="151"/></clipPath>
+</defs><rect width="1120" height="420" fill="url(#paper)"/>
+<g fill="#193f3c" font-family="Arial, sans-serif">
+<text x="56" y="70" font-size="19" letter-spacing="3">USB 图片徽章</text>
+<text x="50" y="198" font-family="Georgia,serif" font-size="118">Picture</text>
+<text x="50" y="297" font-family="Georgia,serif" font-style="italic" font-size="118">Badge</text>
+<path d="M56 354H480" stroke="#a1aea2"/><text x="56" y="384" font-size="18">1.75 英寸圆屏</text><text x="480" y="384" text-anchor="end" font-size="18">466 × 466</text></g>
+<ellipse cx="842" cy="374" rx="121" ry="6" fill="#d8d0bd"/>
+<rect x="1000" y="182" width="15" height="41" rx="5" fill="#858780"/>
+<circle cx="838" cy="198" r="172" fill="url(#rim)"/><circle cx="838" cy="196" r="161" fill="#141b1a"/>
+<g clip-path="url(#display)"><g transform="translate(675 44) scale(.405)">
+  <rect width="800" height="800" fill="url(#sky)"/>
+  <g fill="#fff" opacity=".75">
+    <circle cx="150" cy="118" r="1.7"/>
+    <circle cx="230" cy="78" r="1.2"/>
+    <circle cx="310" cy="146" r="1.1"/>
+    <circle cx="620" cy="96" r="1.5"/>
+    <circle cx="700" cy="168" r="1.1"/>
+    <circle cx="540" cy="70" r="1"/>
+  </g>
+  <circle cx="478" cy="418" r="168" fill="url(#sun)"/>
+  <circle cx="478" cy="418" r="52" fill="#fff8ea"/>
+  <path d="M0 468c150-48 214 8 292 22 92 16 150-36 246-16 78 16 150-8 262 6v320H0Z" fill="#1b4a50" opacity=".9"/>
+  <path d="M0 528c170-36 250 18 392-2 130-18 214 28 408-6v280H0Z" fill="url(#sea)"/>
+  <path d="M458 500c18 70 4 150 16 250" fill="none" stroke="#fff1d2" stroke-width="7" stroke-linecap="round" opacity=".38"/>
+  <path d="M0 642c190-52 286 48 430 22 150-28 250 36 370-18v154H0Z" fill="#141816"/>
+  <path d="M0 724c210-34 340 28 800-6v82H0Z" fill="#0c0f0e"/>
+  </g></g>
+</svg>
