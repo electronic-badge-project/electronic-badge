@@ -4,9 +4,11 @@ export const APP_FLASH_MAX_BYTES = APP_FLASH_END - APP_FLASH_ADDRESS;
 export const ESP32_S3_IMAGE_CHIP_ID = 9;
 export const LATEST_FIRMWARE_RELEASE_API = 'https://api.github.com/repos/electronic-badge-project/electronic-badge/releases/latest';
 export const RELEASE_FIRMWARE_BASE_URL = new URL('./firmware/', import.meta.url).href;
+export const CURRENT_FIRMWARE_MANIFEST_URL = new URL('current.json', RELEASE_FIRMWARE_BASE_URL).href;
 const ESP_IMAGE_HEADER_BYTES = 24;
 const ESP_IMAGE_MIN_BYTES = 32;
-const RELEASE_ASSET_NAMES = ['firmware.bin', 'SHA256SUMS', 'BUILD-INFO.txt'];
+const STABLE_TAG_RE = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+const SHA256_HEX_RE = /^[a-f\d]{64}$/i;
 
 export function validateFirmwareFileSize(size) {
   if (!Number.isSafeInteger(size) || size <= 0) {
@@ -63,56 +65,52 @@ export function parseFirmwareChecksum(manifest) {
 async function readOkResponse(response, assetName) {
   if (!response?.ok) {
     const status = Number.isInteger(response?.status) ? ` HTTP ${response.status}` : '';
-    throw new Error(`固定仓库的 ${assetName} 下载失败${status}。`);
+    throw new Error(`同源固件镜像中的 ${assetName} 下载失败${status}。`);
   }
   return response;
 }
 
 export async function fetchLatestFirmware(fetchImpl = globalThis.fetch) {
   if (typeof fetchImpl !== 'function') throw new Error('当前浏览器不支持固件下载。');
-  let releaseResponse;
+  let manifestResponse;
   try {
-    releaseResponse = await fetchImpl(LATEST_FIRMWARE_RELEASE_API, {
-      headers: { Accept: 'application/vnd.github+json' },
+    manifestResponse = await fetchImpl(CURRENT_FIRMWARE_MANIFEST_URL, {
+      headers: { Accept: 'application/json' },
       cache: 'no-store'
     });
   } catch {
-    throw new Error('无法访问固定仓库的最新 Release（网络或 CORS 错误）；可改用本机固件文件。');
+    throw new Error('无法访问本站同源固件清单 current.json（网络错误）；可改用本机固件文件。');
   }
-  await readOkResponse(releaseResponse, 'latest Release');
+  if (manifestResponse?.status === 404) {
+    throw new Error('当前站点尚未同步固件镜像清单（本地预览或新版本正在自动同步）；可改用本机固件文件。');
+  }
+  await readOkResponse(manifestResponse, 'current.json');
 
-  let release;
+  let current;
   try {
-    release = await releaseResponse.json();
+    current = await manifestResponse.json();
   } catch {
-    throw new Error('固定仓库的 latest Release 响应不是有效 JSON。');
+    throw new Error('本站同源固件清单 current.json 不是有效 JSON。');
   }
-  if (release?.draft === true || release?.prerelease === true || !/^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(release?.tag_name ?? '')) {
-    throw new Error('固定仓库 latest Release 不是稳定的 vMAJOR.MINOR.PATCH 版本。');
+  if (!STABLE_TAG_RE.test(current?.tag_name ?? '')) {
+    throw new Error('本站固件清单声明的版本不是稳定的 vMAJOR.MINOR.PATCH 版本。');
   }
-  const assets = Array.isArray(release.assets) ? release.assets : [];
-  const selected = Object.fromEntries(RELEASE_ASSET_NAMES.map(name => {
-    const matching = assets.filter(asset => asset?.name === name);
-    if (matching.length !== 1 || !Number.isSafeInteger(matching[0]?.size) || matching[0].size < 0) {
-      throw new Error(`Release 缺少唯一有效的 ${name} 资产。`);
-    }
-    return [name, matching[0]];
-  }));
-  validateFirmwareFileSize(selected['firmware.bin'].size);
-  if (selected.SHA256SUMS.size > 1024 || selected['BUILD-INFO.txt'].size > 16384) {
-    throw new Error('Release 校验清单或构建信息文件超出允许大小。');
+  if (typeof current?.sha256 !== 'string' || !SHA256_HEX_RE.test(current.sha256)) {
+    throw new Error('本站固件清单缺少有效的 SHA-256 摘要。');
   }
+  const manifestSha256 = current.sha256.toLowerCase();
+  validateFirmwareFileSize(current?.size);
 
   const download = async name => {
-    const url = new URL(`${encodeURIComponent(release.tag_name)}/${name}`, RELEASE_FIRMWARE_BASE_URL).href;
+    const url = new URL(`${encodeURIComponent(current.tag_name)}/${name}`, RELEASE_FIRMWARE_BASE_URL).href;
     let response;
     try {
       response = await fetchImpl(url, { cache: 'no-store' });
     } catch {
-      throw new Error(`无法下载同源 GitHub Pages 固件镜像中的 ${name}（新版本可能正在自动同步）；拒绝使用未验证资产。`);
+      throw new Error(`无法下载同源固件镜像中的 ${name}（新版本可能正在自动同步）；拒绝使用未验证资产。`);
     }
     if (response?.status === 404) {
-      throw new Error(`GitHub Pages 尚未同步 ${name}；Release 发布后会自动同步，拒绝使用未验证资产。`);
+      throw new Error(`本站尚未同步 ${name}；Release 发布后会自动同步，拒绝使用未验证资产。`);
     }
     return readOkResponse(response, name);
   };
@@ -128,14 +126,17 @@ export async function fetchLatestFirmware(fetchImpl = globalThis.fetch) {
     throw new Error('无法读取 SHA256SUMS 文本。');
   }
   const expectedSha256 = parseFirmwareChecksum(manifest);
+  if (expectedSha256 !== manifestSha256) {
+    throw new Error('current.json 与 SHA256SUMS 声明的 SHA-256 不一致；拒绝写入。');
+  }
   let bytes;
   try {
     bytes = new Uint8Array(await firmwareResponse.arrayBuffer());
   } catch {
     throw new Error('无法读取固件二进制资产。');
   }
-  if (bytes.byteLength !== selected['firmware.bin'].size) {
-    throw new Error('固件下载长度与 Release 资产大小不一致。');
+  if (bytes.byteLength !== current.size) {
+    throw new Error('固件下载长度与固件清单声明的大小不一致。');
   }
   validateFirmwareFileSize(bytes.byteLength);
   let actualSha256;
@@ -147,7 +148,7 @@ export async function fetchLatestFirmware(fetchImpl = globalThis.fetch) {
   }
   if (actualSha256 !== expectedSha256) throw new Error('firmware.bin 的 SHA-256 与 SHA256SUMS 不匹配；拒绝写入。');
   validateFirmwareImage(bytes);
-  return { bytes, tag: release.tag_name, sha256: actualSha256 };
+  return { bytes, tag: current.tag_name, sha256: actualSha256 };
 }
 
 export function appOnlyFlashOptions(bytes, reportProgress) {

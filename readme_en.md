@@ -1,6 +1,6 @@
-[![Picture Badge, a round display showing a sunset over the sea](docs/assets/readme/cover.svg)](https://electronic-badge-project.github.io/electronic-badge/)
+[![Picture Badge, a round display showing a sunset over the sea](docs/assets/readme/cover.svg)](https://badge.oceansudo.com/)
 
-[Try the interactive badge](https://electronic-badge-project.github.io/electronic-badge/#try-live) · [Open the controller](https://electronic-badge-project.github.io/electronic-badge/console/) · [Firmware releases](https://github.com/electronic-badge-project/electronic-badge/releases) · [中文](README.md)
+[Try the interactive badge](https://badge.oceansudo.com/#try-live) · [Open the controller](https://badge.oceansudo.com/console/) · [GitHub Pages mirror](https://electronic-badge-project.github.io/electronic-badge/) · [Firmware releases](https://github.com/electronic-badge-project/electronic-badge/releases) · [中文](README.md)
 
 # USB Picture Badge
 

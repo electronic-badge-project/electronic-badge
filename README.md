@@ -1,8 +1,8 @@
-[![Picture Badge · USB 图片徽章，银色圆屏里是一幅海上日落](docs/assets/readme/cover.svg)](https://electronic-badge-project.github.io/electronic-badge/)
+[![Picture Badge · USB 图片徽章，银色圆屏里是一幅海上日落](docs/assets/readme/cover.svg)](https://badge.oceansudo.com/)
 
 <div align="center">
 
-**[百闻不如一见，在线试玩 ↗](https://electronic-badge-project.github.io/electronic-badge/#try-live)**　 ·　 [连接我的徽章](https://electronic-badge-project.github.io/electronic-badge/console/)　 ·　 [固件下载](https://github.com/electronic-badge-project/electronic-badge/releases)　 ·　 [English](readme_en.md)
+**[百闻不如一见，在线试玩 ↗](https://badge.oceansudo.com/#try-live)**　 ·　 [连接我的徽章](https://badge.oceansudo.com/console/)　 ·　 [GitHub Pages 备用](https://electronic-badge-project.github.io/electronic-badge/)　 ·　 [固件下载](https://github.com/electronic-badge-project/electronic-badge/releases)　 ·　 [English](readme_en.md)
 
 </div>
 
@@ -14,7 +14,7 @@
 
 ## 先玩玩看
 
-[在网页里转动徽章、试试菜单 →](https://electronic-badge-project.github.io/electronic-badge/#try-live) 手边没有开发板也能玩。下面是徽章菜单的画面记录。
+[在网页里转动徽章、试试菜单 →](https://badge.oceansudo.com/#try-live) 手边没有开发板也能玩。下面是徽章菜单的画面记录。
 
 <p align="center">
   <img src="docs/assets/readme/playback.png" width="30%" alt="播放菜单，可开关轮播、调整间隔和切换图片">
@@ -30,11 +30,11 @@
 
 **已经装好固件？** 准备一根能传数据的 USB 线就可以开始。**刚拿到空白开发板？** 先看[首次安装](docs/firmware-guide.md#first-install)。
 
-1. **连接。** 用数据线接上徽章，在电脑的 Chrome 或 Edge 打开[网页控制台](https://electronic-badge-project.github.io/electronic-badge/console/)，点「连接徽章」，选中对应设备。Android Chrome 也可以通过 USB 传图。
+1. **连接。** 用数据线接上徽章，在电脑的 Chrome 或 Edge 打开[网页控制台](https://badge.oceansudo.com/console/)（或 [GitHub Pages 备用入口](https://electronic-badge-project.github.io/electronic-badge/console/)），点「连接徽章」，选中对应设备。Android Chrome 也可以通过 USB 传图。
 2. **裁图。** 拖入、粘贴或选取一张 JPG、PNG 或 WebP，调整大小和位置。圆框里留下的，就是徽章上会看到的。裁切和编码都在本机完成。
 3. **上传。** 保留「自动选择空槽位」，点「上传到徽章」。等网页读回图片、确认校验通过，再点「断开」。想轮播就多传几张，在播放菜单里设好间隔。
 
-[![网页控制台的离线裁图示例，可看到原图和圆形预览](docs/assets/console-desktop.webp)](https://electronic-badge-project.github.io/electronic-badge/console/)
+[![网页控制台的离线裁图示例，可看到原图和圆形预览](docs/assets/console-desktop.webp)](https://badge.oceansudo.com/console/)
 
 *控制台裁图示例，截图时未连接设备。[查看手机尺寸的界面](docs/assets/console-mobile.webp)*
 

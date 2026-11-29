@@ -8,7 +8,7 @@
 
 日常传图不用刷机。升级前备份重要图片和设置。**从 v1 升级尤其要先导出旧图**：v1 保存的是 RGB565，v2 无法读取。趁 v1 还能运行时导出并核验备份，升级后用控制台重新导入。
 
-1. 用支持 Web Serial 的**桌面浏览器**打开控制台，在固件更新区点「获取最新稳定版固件」，或选择自己构建的 `firmware.bin`。核对设备型号和版本；在线固件还会对照发布清单检查 SHA-256。网页刷写时需要联网加载刷写工具。
+1. 用支持 Web Serial 的**桌面浏览器**打开控制台，在固件更新区点「获取最新稳定版固件」，或选择自己构建的 `firmware.bin`。核对设备型号和版本；在线固件会从本站同步镜像获取并对照 `current.json` 与 `SHA256SUMS` 检查 SHA-256。网页刷写工具随本站同源提供，不依赖第三方 CDN。
 2. 断开控制台的普通连接。按住 **BOOT**，按一下并松开 **RESET/EN**，再松开 **BOOT**，设备就进入下载模式。
 3. 阅读页面上的两项确认，点「仅写入 APP 固件」。保持供电和 USB 连接，直到写入完成。
 4. 松开 BOOT，按一下 RESET/EN 重启，再连接控制台，检查设备状态和图库。
@@ -64,16 +64,16 @@ mkdir data &&
 | --- | --- |
 | [src/](../src/) | 徽章固件。播放、触摸、图片存储和雷达都在设备上运行。 |
 | [docs/console/](console/) | 网页控制台。图片裁切、串口传输、固件更新都在浏览器里完成。 |
-| [docs/](./) | 项目介绍页和可操作的徽章模型，也是 GitHub Pages 的站点源码。 |
+| [docs/](./) | 项目介绍页和可操作的徽章模型，也是 Cloudflare Pages（`badge.oceansudo.com`）与 GitHub Pages 的站点源码。 |
 | [tests/](../tests/) | C++ 主机测试和 Node 测试。[CI 工作流](../.github/workflows/ci.yml)列出了编译各测试所需的源文件。 |
 
-本地看网页，用 `python3 -m http.server 8000 --bind 127.0.0.1 --directory docs` 启动，再打开 [本地控制台](http://localhost:8000/console/)。运行网页协议和模拟器测试用 `node --test tests/test_*.mjs`。稳定版固件由[发布工作流](../.github/workflows/release-firmware.yml)构建，[Pages 工作流](../.github/workflows/pages.yml)把网页和最新稳定版固件镜像部署到同一站点。
+本地看网页，用 `python3 -m http.server 8000 --bind 127.0.0.1 --directory docs` 启动，再打开 [本地控制台](http://localhost:8000/console/)。运行网页协议和模拟器测试用 `node --test tests/test_*.mjs`。稳定版固件由[发布工作流](../.github/workflows/release-firmware.yml)构建，[Pages 工作流](../.github/workflows/pages.yml)把网页和最新稳定版固件镜像同步部署到 GitHub Pages 与 Cloudflare Pages。
 
 <details>
 <summary>传图协议、性能和权限</summary>
 
 - 上传时设备先回 `READY`，每收到 4096 字节回一次 `ACK`（最后一块可以更短）。校验和 JPEG 解码通过后，设备才用临时文件替换目标图片。下载时网页按 `DATA <长度> <CRC>` 读取指定字节数并校验。实现见[串口模块](console/badge_serial.mjs)。
 - 旧版实测记录中，42 张自然照片的读取、校验、解码和颜色转换耗时约 228–284 毫秒/张，计入直接显示和确认约 301–356 毫秒/张。帧缓冲和工作帧约占 2.07 MiB，另有 4 KiB JPEG 解码工作区。
-- 只向信任的站点授权 USB。浏览器按协议、主机名和端口保存串口权限；同一 GitHub Pages 主机上的不同项目可能共用授权范围。可以在浏览器的站点设置中撤销权限。
+- 只向信任的站点授权 USB。浏览器按协议、主机名和端口保存串口权限；独立域名（如 `badge.oceansudo.com`）与其他站点天然隔离，而同一 `*.github.io` 主机上的不同项目可能共用授权范围。可以在浏览器的站点设置中撤销权限。
 
 </details>

@@ -12,6 +12,7 @@ import {
   validateFirmwareImage,
   LATEST_FIRMWARE_RELEASE_API,
   RELEASE_FIRMWARE_BASE_URL,
+  CURRENT_FIRMWARE_MANIFEST_URL,
   fetchLatestFirmware,
   parseFirmwareChecksum
 } from '../docs/console/firmware_update.mjs';
@@ -107,16 +108,12 @@ test('parses only one SHA256SUMS entry for firmware.bin', () => {
   assert.throws(() => parseFirmwareChecksum('bad  firmware.bin'), /格式/);
 });
 
-function releaseFixture(bytes, checksum) {
+function manifestFixture(bytes, checksum, overrides = {}) {
   return {
     tag_name: 'v2.0.0',
-    draft: false,
-    prerelease: false,
-    assets: [
-      { name: 'firmware.bin', size: bytes.byteLength, browser_download_url: 'https://untrusted.invalid/firmware.bin' },
-      { name: 'SHA256SUMS', size: checksum.length, browser_download_url: 'https://untrusted.invalid/SHA256SUMS' },
-      { name: 'BUILD-INFO.txt', size: 10, browser_download_url: 'https://untrusted.invalid/BUILD-INFO.txt' }
-    ]
+    sha256: checksum,
+    size: bytes.byteLength,
+    ...overrides
   };
 }
 
@@ -126,51 +123,67 @@ async function sha256(bytes) {
 }
 
 function response(body) {
-  return { ok: true, async json() { return body; } };
+  return { ok: true, status: 200, async json() { return body; } };
 }
 
-test('downloads the same-origin Pages mirror and verifies release bytes before image validation', async () => {
+test('downloads the same-origin firmware mirror via current.json and verifies bytes before image validation', async () => {
   const bytes = validImage();
   const checksum = await sha256(bytes);
   const urls = [];
   const fetchStub = async url => {
     urls.push(url);
-    if (url === LATEST_FIRMWARE_RELEASE_API) return response(releaseFixture(bytes, checksum + '  firmware.bin\n'));
-    if (url.endsWith('/firmware.bin')) return { ok: true, async arrayBuffer() { return bytes.buffer; } };
-    if (url.endsWith('/SHA256SUMS')) return { ok: true, async text() { return checksum + '  firmware.bin\n'; } };
-    throw new Error('unexpected URL');
+    if (url === CURRENT_FIRMWARE_MANIFEST_URL) return response(manifestFixture(bytes, checksum.toUpperCase()));
+    if (url.endsWith('/firmware.bin')) return { ok: true, status: 200, async arrayBuffer() { return bytes.buffer; } };
+    if (url.endsWith('/SHA256SUMS')) return { ok: true, status: 200, async text() { return checksum + '  firmware.bin\n'; } };
+    throw new Error('unexpected URL: ' + url);
   };
   const result = await fetchLatestFirmware(fetchStub);
   assert.equal(result.tag, 'v2.0.0');
   assert.equal(result.sha256, checksum);
   assert.deepEqual(result.bytes, bytes);
-  assert.equal(urls[0], LATEST_FIRMWARE_RELEASE_API);
-  assert(urls.every(url => url === LATEST_FIRMWARE_RELEASE_API || url.startsWith(new URL('v2.0.0/', RELEASE_FIRMWARE_BASE_URL).href)));
-  assert.equal(urls.some(url => url.includes('untrusted.invalid')), false);
+  assert.equal(urls[0], CURRENT_FIRMWARE_MANIFEST_URL);
+  assert(urls.every(url => url.startsWith(RELEASE_FIRMWARE_BASE_URL)));
+  assert.equal(urls.includes(LATEST_FIRMWARE_RELEASE_API), false);
 });
 
-test('rejects changed bytes, non-stable tags, and oversized release assets', async () => {
+test('rejects changed bytes, manifest/SHA256SUMS mismatch, non-stable tags, and oversized manifests', async () => {
   const bytes = validImage();
   const checksum = await sha256(bytes);
-  const tagStub = async url => url === LATEST_FIRMWARE_RELEASE_API ? response({ ...releaseFixture(bytes, checksum + '  firmware.bin\n'), tag_name: 'v2.0.0-rc1' }) : assert.fail('download must not start');
+
+  const tagStub = async url => url === CURRENT_FIRMWARE_MANIFEST_URL
+    ? response(manifestFixture(bytes, checksum, { tag_name: 'v2.0.0-rc1' }))
+    : assert.fail('download must not start');
   await assert.rejects(fetchLatestFirmware(tagStub), /稳定/);
 
+  const badHashStub = async url => url === CURRENT_FIRMWARE_MANIFEST_URL
+    ? response(manifestFixture(bytes, 'not-a-hash'))
+    : assert.fail('download must not start');
+  await assert.rejects(fetchLatestFirmware(badHashStub), /SHA-256/);
+
+  const oversizedStub = async url => url === CURRENT_FIRMWARE_MANIFEST_URL
+    ? response(manifestFixture(bytes, checksum, { size: APP_FLASH_MAX_BYTES + 1 }))
+    : assert.fail('oversized image must be rejected before download');
+  await assert.rejects(fetchLatestFirmware(oversizedStub), /APP 分区/);
+
+  const manifestMismatchStub = async url => {
+    if (url === CURRENT_FIRMWARE_MANIFEST_URL) return response(manifestFixture(bytes, 'f'.repeat(64)));
+    if (url.endsWith('/firmware.bin')) return { ok: true, status: 200, async arrayBuffer() { return bytes.buffer; } };
+    if (url.endsWith('/SHA256SUMS')) return { ok: true, status: 200, async text() { return checksum + '  firmware.bin\n'; } };
+    throw new Error('unexpected URL');
+  };
+  await assert.rejects(fetchLatestFirmware(manifestMismatchStub), /current\.json 与 SHA256SUMS/);
+
   const mismatchStub = async url => {
-    if (url === LATEST_FIRMWARE_RELEASE_API) return response(releaseFixture(bytes, checksum + '  firmware.bin\n'));
-    if (url.endsWith('/firmware.bin')) return { ok: true, async arrayBuffer() { const changed = bytes.slice(); changed[33] ^= 1; return changed.buffer; } };
-    if (url.endsWith('/SHA256SUMS')) return { ok: true, async text() { return checksum + '  firmware.bin\n'; } };
+    if (url === CURRENT_FIRMWARE_MANIFEST_URL) return response(manifestFixture(bytes, checksum));
+    if (url.endsWith('/firmware.bin')) return { ok: true, status: 200, async arrayBuffer() { const changed = bytes.slice(); changed[33] ^= 1; return changed.buffer; } };
+    if (url.endsWith('/SHA256SUMS')) return { ok: true, status: 200, async text() { return checksum + '  firmware.bin\n'; } };
     throw new Error('unexpected URL');
   };
   await assert.rejects(fetchLatestFirmware(mismatchStub), /SHA256SUMS 不匹配/);
-
-  const oversizedStub = async url => url === LATEST_FIRMWARE_RELEASE_API ? response({
-    ...releaseFixture(bytes, checksum + '  firmware.bin\n'),
-    assets: releaseFixture(bytes, checksum + '  firmware.bin\n').assets.map(asset => asset.name === 'firmware.bin' ? { ...asset, size: APP_FLASH_MAX_BYTES + 1 } : asset)
-  }) : assert.fail('oversized image must be rejected before download');
-  await assert.rejects(fetchLatestFirmware(oversizedStub), /APP 分区/);
 });
 
-test('reports latest-release HTTP and network/CORS failures', async () => {
-  await assert.rejects(fetchLatestFirmware(async () => { throw new TypeError('cross-origin request blocked'); }), /网络或 CORS/);
-  await assert.rejects(fetchLatestFirmware(async () => ({ ok: false, status: 404 })), /HTTP 404/);
+test('reports same-origin manifest HTTP and network failures', async () => {
+  await assert.rejects(fetchLatestFirmware(async () => { throw new TypeError('network error'); }), /网络错误/);
+  await assert.rejects(fetchLatestFirmware(async () => ({ ok: false, status: 404 })), /尚未同步/);
+  await assert.rejects(fetchLatestFirmware(async () => ({ ok: false, status: 503 })), /HTTP 503/);
 });
