@@ -29,6 +29,7 @@
 #include "radar_ble.h"
 #include "sfx_format.h"
 #include "badge_audio.h"
+#include "upload_commit.h"
 #include <driver/gpio.h>
 #include <algorithm>
 #include <vector>
@@ -1537,16 +1538,23 @@ void drainAbandonedUpload() {
   }
 }
 
-const char *receivePicture(unsigned slot, size_t length, uint32_t expectedCrc) {
-  if (!storageOk) return "storage_unavailable";
-  if (!frame || !animationOk) return "psram_unavailable";
-  if (!displayOk) return "display_unavailable";
-  if (!preferencesOk) return "preferences_unavailable";
+BadgeUpload::CommitResult receivePicture(unsigned slot, size_t length, uint32_t expectedCrc) {
+  if (!storageOk) return {false, "storage_unavailable"};
+  if (!frame || !animationOk) return {false, "psram_unavailable"};
+  if (!displayOk) return {false, "display_unavailable"};
+  if (!preferencesOk) return {false, "preferences_unavailable"};
   const size_t total = storageTotal, used = storageUsed;
-  if (used > total || length > total - used || total - used - length < BadgeJpeg::kStorageReserve) return "storage_full";
+  if (used > total || length > total - used || total - used - length < BadgeJpeg::kStorageReserve) {
+    return {false, "storage_full"};
+  }
   File file = LittleFS.open(kTemporary, FILE_WRITE);
-  if (!file) return "storage_open";
-  auto abort = [&](const char* error) { file.close(); LittleFS.remove(kTemporary); storageUsed = LittleFS.usedBytes(); return error; };
+  if (!file) return {false, "storage_open"};
+  auto abort = [&](const char* error) -> BadgeUpload::CommitResult {
+    file.close();
+    LittleFS.remove(kTemporary);
+    storageUsed = LittleFS.usedBytes();
+    return {false, error};
+  };
   Serial.print("READY\n");
   const uint32_t started = millis();
   uint32_t sum = 0xffffffffU;
@@ -1577,21 +1585,50 @@ const char *receivePicture(unsigned slot, size_t length, uint32_t expectedCrc) {
   if (error || transferCrc != expectedCrc) return abort(error ? error : "storage_verify");
   file.close();
   char path[24]; slotPath(slot, path, sizeof(path));
-  if (!LittleFS.rename(kTemporary, path)) return abort("storage_commit");
-  auto entry = findSlot(slot);
-  const SlotEntry updated{static_cast<int32_t>(slot), static_cast<uint32_t>(length), storedCrc, transferCrc};
-  if (entry != catalog.end() && entry->slot == static_cast<int32_t>(slot)) { *entry = updated; player.invalidate(slot); }
-  else catalog.insert(entry, updated);
-  publishCatalog();
-  const bool wasSleeping = sleeping;
-  if (wasSleeping) { restoreActiveCpu(); gfx.displayOn(); enablePanelSync(); gfx.setBrightness(brightness); }
-  error = animation.prepareImage(false, brightness);
-  if (!error && !rememberCurrent(slot)) { animation.rejectImage(!menuOpen); error = "preferences_write"; }
-  if (error) { if (wasSleeping) { gfx.setBrightness(0); gfx.displayOff(); } return error; }
-  animation.commitImage();
-  current = slot; currentCrc = transferCrc; player.commitManual(slot);
-  menuOpen = false; radarScopeOpen = false; radarAlertActive = false; clearGesture(); wakePanel();
-  return nullptr;
+  const BadgeUpload::CommitResult result = BadgeUpload::commitVerifiedUpload(
+      sleeping,
+      [&]() {
+        if (LittleFS.rename(kTemporary, path)) return true;
+        LittleFS.remove(kTemporary);
+        storageUsed = LittleFS.usedBytes();
+        return false;
+      },
+      [&]() {
+        auto entry = findSlot(slot);
+        const SlotEntry updated{static_cast<int32_t>(slot), static_cast<uint32_t>(length), storedCrc, transferCrc};
+        if (entry != catalog.end() && entry->slot == static_cast<int32_t>(slot)) {
+          *entry = updated;
+          player.invalidate(slot);
+        } else {
+          catalog.insert(entry, updated);
+        }
+        publishCatalog();
+      },
+      [&]() {
+        restoreActiveCpu();
+        gfx.displayOn();
+        enablePanelSync();
+        gfx.setBrightness(brightness);
+      },
+      [&]() { return animation.prepareImage(false, brightness); },
+      [&]() { return rememberCurrent(slot); },
+      [&]() { animation.rejectImage(!menuOpen); },
+      [&]() {
+        gfx.setBrightness(0);
+        gfx.displayOff();
+      },
+      [&]() {
+        animation.commitImage();
+        current = slot;
+        currentCrc = transferCrc;
+        player.commitManual(slot);
+        menuOpen = false;
+        radarScopeOpen = false;
+        radarAlertActive = false;
+        clearGesture();
+        wakePanel();
+      });
+  return result;
 }
 
 const char *receiveSfx(uint8_t slot, size_t length, uint32_t expectedCrc) {
@@ -2273,12 +2310,20 @@ void dispatch(char *line) {
         !unsignedArgument(tokens[2], UINT32_MAX, length) || length < BadgeJpeg::kPrefixBytes + 2 ||
         !unsignedArgument(tokens[3], UINT32_MAX, crc)) return reply("invalid_upload_arguments");
     if (automatic) { if (nextSlotId < 0) return reply("slot_ids_exhausted"); n = nextSlotId; }
-    const char *error = receivePicture(n, length, crc);
+    const BadgeUpload::CommitResult upload = receivePicture(n, length, crc);
     if (menuOpen) drawMenu();
     clearGesture();
     resetSlideshowTimer();
     autoSleep.activity(millis());
-    if (error) reply(error); else Serial.printf("OK %lu\n", static_cast<unsigned long>(n));
+    if (upload.error) {
+      if (upload.saved) {
+        Serial.printf("ERR %s %lu\n", upload.error, static_cast<unsigned long>(n));
+      } else {
+        reply(upload.error);
+      }
+    } else {
+      Serial.printf("OK %lu\n", static_cast<unsigned long>(n));
+    }
   } else {
     reply("invalid_command");
   }
