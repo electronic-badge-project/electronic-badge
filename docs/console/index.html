@@ -2444,6 +2444,10 @@ import {
   preparePcm16Mono,
   parseSfxPackZip,
 } from './sfx_pack.mjs';
+import {
+  BadgeSerial,
+  crc32,
+} from './badge_serial.mjs';
 
 const $ = id => document.getElementById(id);
 const SIZE = 466, FRAME_BYTES = SIZE * SIZE * 2;
@@ -2482,245 +2486,7 @@ let cropBox = null, cropDrag = null;
 const imageInput = $('imageInput');
 let fileDragDepth = 0;
 
-const SERIAL_BAUD = 115200, SERIAL_TIMEOUT_MS = 10000, TRANSFER_TIMEOUT_MS = 90000;
-const MAX_DATA_BYTES = 64 * 1024 * 1024, UPLOAD_CHUNK_BYTES = 4096;
-const textEncoder = new TextEncoder(), textDecoder = new TextDecoder('utf-8', {fatal:true});
-
-class BadgeSerial {
-  constructor() {
-    this.port = null;
-    this.reader = null;
-    this.writer = null;
-    this.chunks = [];
-    this.chunkOffset = 0;
-    this.buffered = 0;
-    this.tail = Promise.resolve();
-    this.closing = false;
-    this.closePromise = null;
-  }
-  get open() { return !!this.port && !!this.reader && !!this.writer && !this.closing; }
-  async connect(port) {
-    if (this.open) return;
-    await this.close();
-    await port.open({baudRate:SERIAL_BAUD, bufferSize:65536});
-    if (!port.readable || !port.writable) {
-      await port.close().catch(()=>{});
-      throw new Error('浏览器未提供可读写的串口流。');
-    }
-    this.port = port;
-    this.reader = port.readable.getReader();
-    this.writer = port.writable.getWriter();
-    this.chunks = [];
-    this.chunkOffset = 0;
-    this.buffered = 0;
-    this.closing = false;
-  }
-  close() {
-    if (this.closePromise) return this.closePromise;
-    if (!this.port && !this.reader && !this.writer) return Promise.resolve();
-    this.closing = true;
-    const reader = this.reader, writer = this.writer, port = this.port;
-    this.closePromise=(async()=>{
-      try { if (reader) await reader.cancel(); } catch (_) {}
-      try { if (writer) await writer.abort(); } catch (_) {}
-      try { if (reader) reader.releaseLock(); } catch (_) {}
-      try { if (writer) writer.releaseLock(); } catch (_) {}
-      try { if (port) await port.close(); } catch (_) {}
-    })().finally(()=>{
-      if (this.reader===reader) this.reader=null;
-      if (this.writer===writer) this.writer=null;
-      if (this.port===port) this.port=null;
-      this.chunks=[];
-      this.chunkOffset=0;
-      this.buffered=0;
-      this.closing=false;
-      this.closePromise=null;
-    });
-    return this.closePromise;
-  }
-  run(task) {
-    const operation = this.tail.catch(()=>{}).then(async()=>{
-      if (!this.open) throw new Error('徽章串口未连接。');
-      return task();
-    });
-    this.tail = operation;
-    return operation;
-  }
-  _deadline(timeout) { return performance.now() + timeout; }
-  async _withDeadline(promise, deadline, cancel, label) {
-    const remaining = deadline - performance.now();
-    if (remaining <= 0) { cancel(); throw new Error(label + '超时；串口连接已取消，请重新连接。'); }
-    let timer;
-    try {
-      return await Promise.race([promise, new Promise((_,reject)=>{
-        timer=setTimeout(()=>{ cancel(); reject(new Error(label + '超时；串口连接已取消，请重新连接。')); },remaining);
-      })]);
-    } finally { clearTimeout(timer); }
-  }
-  async _write(bytes, deadline) {
-    if (!this.writer) throw new Error('串口写入流已断开。');
-    try {
-      await this._withDeadline(this.writer.write(bytes), deadline,
-        ()=>{ try { void this.writer?.abort('timeout').catch(()=>{}); } catch (_) {} }, '写入设备');
-    } catch (error) {
-      if (/超时/.test(error.message)) throw error;
-      throw new Error('串口写入失败或设备已断开。');
-    }
-  }
-  async _writeLine(command, deadline) {
-    if (!command || /[\r\n]/.test(command)) throw new Error('内部错误：串口命令格式无效。');
-    await this._write(textEncoder.encode(command + '\n'), deadline);
-  }
-  async _readMore(deadline) {
-    if (!this.reader) throw new Error('串口读取流已断开。');
-    let result;
-    try {
-      result = await this._withDeadline(this.reader.read(), deadline,
-        ()=>{ try { void this.reader?.cancel('timeout').catch(()=>{}); } catch (_) {} }, '读取设备');
-    } catch (error) {
-      if (/超时/.test(error.message)) throw error;
-      throw new Error('串口读取失败或设备已断开。');
-    }
-    if (result.done) throw new Error('设备已断开串口。');
-    if (result.value?.byteLength) {
-      this.chunks.push(result.value);
-      this.buffered += result.value.byteLength;
-    }
-  }
-  _take(length) {
-    if (length > this.buffered) throw new Error('内部错误：串口缓冲区不足。');
-    const result = new Uint8Array(length);
-    let output = 0;
-    while (output < length) {
-      const chunk = this.chunks[0];
-      const count = Math.min(length-output, chunk.byteLength-this.chunkOffset);
-      result.set(chunk.subarray(this.chunkOffset,this.chunkOffset+count),output);
-      output += count;
-      this.chunkOffset += count;
-      this.buffered -= count;
-      if (this.chunkOffset === chunk.byteLength) { this.chunks.shift(); this.chunkOffset=0; }
-    }
-    return result;
-  }
-  _newlineOffset() {
-    let offset=0;
-    for (let i=0;i<this.chunks.length;i++) {
-      const chunk=this.chunks[i], start=i===0?this.chunkOffset:0;
-      for (let j=start;j<chunk.byteLength;j++,offset++) if (chunk[j]===10) return offset;
-    }
-    return -1;
-  }
-  async _readLine(deadline, maximum=65536) {
-    while (true) {
-      const newline=this._newlineOffset();
-      if (newline>=0) {
-        const bytes=this._take(newline+1).subarray(0,newline);
-        const content=bytes.byteLength && bytes[bytes.byteLength-1]===13 ? bytes.subarray(0,-1) : bytes;
-        try { return textDecoder.decode(content); }
-        catch (_) { throw new Error('设备返回了无效的 UTF-8 文本。'); }
-      }
-      if (this.buffered>maximum) throw new Error('设备返回的文本行过长。');
-      await this._readMore(deadline);
-    }
-  }
-  async _readExact(length, deadline) {
-    while (this.buffered<length) await this._readMore(deadline);
-    return this._take(length);
-  }
-  _fatal(message) {
-    try { void this.reader?.cancel('protocol error').catch(()=>{}); } catch (_) {}
-    return new Error('串口协议错误：'+message);
-  }
-  _deviceError(line) {
-    if (line.startsWith('ERR ')) throw new Error('设备拒绝命令：' + line.slice(4));
-  }
-  async _expectOk(deadline) {
-    const line=await this._readLine(deadline);
-    this._deviceError(line);
-    if (line!=='OK') throw this._fatal('设备尾部应答无效：' + (line || '空行'));
-  }
-  async _data(command, expectedLength=null) {
-    const deadline=this._deadline(TRANSFER_TIMEOUT_MS);
-    await this._writeLine(command,deadline);
-    const header=await this._readLine(deadline);
-    this._deviceError(header);
-    const match=/^DATA ([0-9]+) ([0-9]+)$/.exec(header);
-    if (!match) throw this._fatal('设备 DATA 头格式无效。');
-    const length=Number(match[1]), expectedCrc=Number(match[2]);
-    if (!Number.isSafeInteger(length)||length<0||length>MAX_DATA_BYTES||!Number.isInteger(expectedCrc)||expectedCrc<0||expectedCrc>0xffffffff) throw this._fatal('设备 DATA 长度或 CRC 无效。');
-    if (expectedLength!==null&&length!==expectedLength) throw this._fatal(`设备数据长度应为 ${expectedLength} 字节，实际为 ${length}。`);
-    const bytes=await this._readExact(length,deadline);
-    if (await this._readLine(deadline)!=='') throw this._fatal('设备二进制数据后缺少换行分隔。');
-    await this._expectOk(deadline);
-    if (crc32(bytes)!==expectedCrc) throw this._fatal('设备 DATA CRC 校验失败。');
-    return {bytes,crc:expectedCrc};
-  }
-  data(command, expectedLength=null) { return this.run(()=>this._data(command,expectedLength)); }
-  json(command) {
-    return this.run(async()=>{
-      const deadline=this._deadline(SERIAL_TIMEOUT_MS);
-      await this._writeLine(command,deadline);
-      const line=await this._readLine(deadline);
-      this._deviceError(line);
-      try { return JSON.parse(line); } catch (_) { throw new Error('设备返回的 JSON 状态无效。'); }
-    });
-  }
-  command(command) {
-    return this.run(async()=>{
-      const deadline=this._deadline(SERIAL_TIMEOUT_MS);
-      await this._writeLine(command,deadline);
-      await this._expectOk(deadline);
-    });
-  }
-  upload(slot, bytes) {
-    return this.run(async()=>{
-      const deadline=this._deadline(TRANSFER_TIMEOUT_MS);
-      const target=slot===null?'AUTO':String(slot);
-      await this._writeLine(`PUT ${target} ${bytes.byteLength} ${crc32(bytes)}`,deadline);
-      const ready=await this._readLine(deadline);
-      this._deviceError(ready);
-      if (ready!=='READY') throw this._fatal('设备未进入上传 READY 状态。');
-      for (let offset=0;offset<bytes.byteLength;offset+=UPLOAD_CHUNK_BYTES) {
-        await this._write(bytes.subarray(offset,Math.min(offset+UPLOAD_CHUNK_BYTES,bytes.byteLength)),deadline);
-        const ack=await this._readLine(deadline);
-        this._deviceError(ack);
-        if (ack!=='ACK') throw this._fatal('设备未确认上传数据块。');
-      }
-      const final=await this._readLine(deadline);
-      this._deviceError(final);
-      const match=/^OK ([0-9]+)$/.exec(final);
-      if (!match) throw this._fatal('设备上传完成应答无效。');
-      const saved=Number(match[1]);
-      if (!Number.isInteger(saved)||saved<0||saved>2147483646||(slot!==null&&saved!==slot)) throw this._fatal('设备返回的槽位编号无效。');
-      return saved;
-    });
-  }
-  uploadSfx(slot, bytes) {
-    return this.run(async()=>{
-      if (!Number.isInteger(slot) || slot < 0 || slot >= SFX_MAX_SLOTS) {
-        throw new Error(`音效槽位超出范围（0–${SFX_MAX_SLOTS - 1}）。`);
-      }
-      const deadline=this._deadline(TRANSFER_TIMEOUT_MS);
-      await this._writeLine(`SFX_PUT ${slot} ${bytes.byteLength} ${sfxCrc32(bytes)}`,deadline);
-      const ready=await this._readLine(deadline);
-      this._deviceError(ready);
-      if (ready!=='READY') throw this._fatal('设备未进入音效上传 READY 状态。');
-      for (let offset=0;offset<bytes.byteLength;offset+=UPLOAD_CHUNK_BYTES) {
-        await this._write(bytes.subarray(offset,Math.min(offset+UPLOAD_CHUNK_BYTES,bytes.byteLength)),deadline);
-        const ack=await this._readLine(deadline);
-        this._deviceError(ack);
-        if (ack!=='ACK') throw this._fatal('设备未确认音效数据块。');
-      }
-      const final=await this._readLine(deadline);
-      this._deviceError(final);
-      const match=/^OK ([0-9]+)$/.exec(final);
-      if (!match) throw this._fatal('设备音效上传完成应答无效。');
-      const saved=Number(match[1]);
-      if (saved !== slot) throw this._fatal('设备返回的音效槽位编号不匹配。');
-      return saved;
-    });
-  }
-}
+const textDecoder = new TextDecoder('utf-8', {fatal:true});
 
 class WebUsbCdcPort {
   constructor(device) {
@@ -3408,7 +3174,12 @@ function renderState(next) {
       : next.power_source === 'battery' ? (next.pmic_poweroff_ready ? '屏幕已熄灭 · 等待 PMIC 关机' : '屏幕已熄灭 · PMIC 关机不可用，USB 控制在线')
       : '屏幕已熄灭 · USB/电源未知时保持在线')
     : (next.radar_scope_open ? '实时雷达表盘打开中' : '屏幕已点亮');
-  $('deviceInfo').textContent = `${sleepState} · ${batteryLabel()}\n${health.join(' · ')} · ${next.firmware}`;
+  const caps = [
+    supportsAnimation() ? '图库/动画 ✓' : '动画 ✗（需更新）',
+    supportsRadar() ? 'BLE 同好雷达 ✓' : 'BLE 同好雷达 ✗（需 v2.1.0+）',
+    supportsSfx() ? 'ES8311 音效 ✓' : 'ES8311 音效 ✗（需 v2.1.0+）',
+  ];
+  $('deviceInfo').textContent = `${sleepState} · ${batteryLabel()}\n${health.join(' · ')} · ${next.firmware}\n固件能力：${caps.join(' · ')}`;
   $('deviceInfo').style.whiteSpace = 'pre-line';
   if (batteryPowerOffRequested && next.power_source !== 'battery') batteryPowerOffRequested = false;
   if (next.sleeping && next.power_source === 'battery' && !next.radar_standby_active && next.pmic_poweroff_ready === true) batteryPowerOffRequested = true;
@@ -3654,17 +3425,6 @@ async function encodeJpeg() {
   new DataView(tagged.buffer).setUint32(15,crc32(tagged),true);
   return tagged;
 }
-const crcTable = new Uint32Array(256);
-for (let n=0;n<256;n++) {
-  let c=n;
-  for (let k=0;k<8;k++) c=(c&1) ? (0xedb88320^(c>>>1)) : (c>>>1);
-  crcTable[n]=c>>>0;
-}
-function crc32(bytes) {
-  let c=0xffffffff;
-  for (const byte of bytes) c=crcTable[(c^byte)&255]^(c>>>8);
-  return (c^0xffffffff)>>>0;
-}
 async function readFrame(command, context) {
   const result=await badgeSerial.data(command,FRAME_BYTES);
   const bytes=result.bytes;
@@ -3733,6 +3493,20 @@ $( 'upload').addEventListener('click',()=>{
     const data=await encodeJpeg();
     try { selected=await badgeSerial.upload(explicit,data); }
     catch (error) {
+      if (error && error.saved && Number.isInteger(error.savedSlot)) {
+        selected = error.savedSlot;
+        try {
+          await refreshStatus(true);
+          if (occupied(selected)) {
+            clearSaved('正在回读已保存的 JPEG 图片');
+            await readImage(selected);
+          }
+        } catch (_) {}
+        throw error;
+      }
+      if (badgeSerial.open && !/超时|断开|协议/.test(error.message)) {
+        try { await refreshStatus(true); } catch (_) {}
+      }
       if (/超时/.test(error.message)) throw new Error(error.message+' 上传结果可能不确定；重新连接并刷新目录、读取相应槽位后，再决定是否重试。');
       throw error;
     }
