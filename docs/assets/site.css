@@ -2314,3 +2314,35 @@ html:not(.is-cinema-ready) .cap-live .live-console {
   margin-block-end: .15em;
   white-space: nowrap;
 }
+
+
+.hero-scroll-hint {
+  position: fixed;
+  z-index: 3;
+  inset-inline-start: 50%;
+  inset-block-end: calc(1.4rem + env(safe-area-inset-bottom));
+  color: #fff;
+  opacity: .66;
+  pointer-events: none;
+  translate: -50% 0;
+  transition: opacity 220ms ease;
+}
+
+.hero-scroll-hint::before {
+  content: "";
+  display: block;
+  inline-size: .88rem;
+  block-size: .88rem;
+  border-inline-end: 2px solid;
+  border-block-end: 2px solid;
+  rotate: 45deg;
+  filter: blur(.4px) drop-shadow(0 0 5px #ffffff77);
+}
+
+html.is-scrolled .hero-scroll-hint {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-scroll-hint { transition: none; }
+}
