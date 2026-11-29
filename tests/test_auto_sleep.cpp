@@ -34,6 +34,22 @@ void supplyAndTimeouts() {
   assert(sleep.timeoutAction(3999) == AutoSleep::TimeoutAction::PmicPowerOff);
   assert(AutoSleep::validTimeout(0) && AutoSleep::validTimeout(5) && AutoSleep::validTimeout(86400));
   assert(!AutoSleep::validTimeout(4) && !AutoSleep::validTimeout(86401));
+
+  // Dual-mode radar standby overrides battery sleep without affecting USB or disabled mode.
+  sleep.radarStandbyEnabled = true;
+  assert(sleep.sleepAction() == AutoSleep::TimeoutAction::RadarStandby);
+  assert(sleep.timeoutAction(3999) == AutoSleep::TimeoutAction::RadarStandby);
+  sleep.updateSupply(Supply::Usb, 4000);
+  assert(sleep.sleepAction() == AutoSleep::TimeoutAction::ScreenOff);
+  sleep.radarStandbyEnabled = false;
+  sleep.updateSupply(Supply::Battery, 4001);
+  assert(sleep.sleepAction() == AutoSleep::TimeoutAction::PmicPowerOff);
+
+  assert(!AutoSleep::standbyBatteryCritical(-1));
+  assert(AutoSleep::standbyBatteryCritical(0));
+  assert(AutoSleep::standbyBatteryCritical(15));
+  assert(!AutoSleep::standbyBatteryCritical(16));
+  assert(!AutoSleep::standbyBatteryCritical(100));
 }
 
 void touchReleaseMustBeConfirmed() {

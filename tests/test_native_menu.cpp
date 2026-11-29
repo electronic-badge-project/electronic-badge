@@ -7,7 +7,7 @@
 
 namespace {
 constexpr MenuPage pages[] = {MenuPage::Main, MenuPage::Playback, MenuPage::Display,
-                              MenuPage::Timeout, MenuPage::Animation};
+                              MenuPage::Timeout, MenuPage::Animation, MenuPage::Radar};
 double maximumRadius = 0;
 void point(double x, double y) {
   const double radius = std::hypot(x - 232.5, y - 232.5);
@@ -34,10 +34,18 @@ void layout() {
       const bool shuffle = !std::strcmp(button.action, "shuffle");
       const bool cut = !std::strcmp(button.action, "transition_next");
       const bool motion = !std::strcmp(button.action, "motion_next");
-      const unsigned states = motion ? 4 : cut ? 4 : automatic || shuffle ? 2 : 1;
+      const bool radarToggle = !std::strcmp(button.action, "radar_toggle");
+      const bool radarSound = !std::strcmp(button.action, "radar_sound");
+      const bool radarStandby = !std::strcmp(button.action, "radar_standby");
+      const bool radarAlert = !std::strcmp(button.action, "radar_alert");
+      const unsigned states = motion ? 4 : cut ? 4 : radarAlert ? 3
+          : (automatic || shuffle || radarToggle || radarSound || radarStandby) ? 2 : 1;
       for (unsigned state = 0; state < states; ++state) {
         const char *label = menuButtonLabel(button, automatic && state, shuffle && state,
-                                           cut ? state : 0, motion ? state : 0);
+                                           cut ? state : 0, motion ? state : 0,
+                                           radarToggle && state, radarAlert ? state : 0,
+                                           radarSound ? (state != 0) : true,
+                                           radarStandby && state);
         if (!std::strcmp(button.action, "sleep")) assert(!std::strcmp(label, "SLEEP/OFF"));
         assert(std::strlen(label) * 12 + 16 <= static_cast<unsigned>(button.width));
         const int y = button.y + (button.height - 16) / 2;
@@ -60,16 +68,18 @@ void layout() {
   std::cout << "native complete-cell/rectangle max radius " << maximumRadius << " < 233\n";
 }
 void matrix() {
-  const char *all[] = {"main", "back", "sleep", "power_off", "playback", "display", "timeout", "slideshow",
+  const char *all[] = {"main", "back", "sleep", "power_off", "playback", "display", "radar", "timeout", "slideshow",
       "shuffle", "interval_down", "interval_up", "previous", "next", "brightness_down",
       "brightness_up", "animation", "usb_sleep_down", "usb_sleep_up", "battery_sleep_down",
-      "battery_sleep_up", "transition_next", "motion_next", "rotation_faster", "rotation_slower"};
+      "battery_sleep_up", "transition_next", "motion_next", "rotation_faster", "rotation_slower",
+      "radar_toggle", "radar_scope", "radar_sound", "radar_standby", "radar_alert", "radar_demo"};
   const char *legal[] = {
-      " playback display timeout ",
+      " playback display radar timeout ",
       " slideshow shuffle interval_down interval_up previous next ",
       " brightness_down brightness_up animation ",
-      " usb_sleep_down usb_sleep_up battery_sleep_down battery_sleep_up ",
-      " transition_next motion_next rotation_faster rotation_slower "};
+      " usb_sleep_down usb_sleep_up battery_sleep_down battery_sleep_up power_off ",
+      " transition_next motion_next rotation_faster rotation_slower ",
+      " radar_toggle radar_scope radar_sound radar_standby radar_alert radar_demo "};
   for (size_t p = 0; p < sizeof(pages) / sizeof(pages[0]); ++p) {
     for (const char *action : all) {
       const bool global = !std::strcmp(action, "main") || !std::strcmp(action, "back") || !std::strcmp(action, "sleep");

@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include <string.h>
 
-enum class MenuPage { Main, Playback, Display, Timeout, Animation };
+enum class MenuPage { Main, Playback, Display, Timeout, Animation, Radar };
 constexpr int kMenuTitleY = 30;
 constexpr int kMenuBatteryX = 89, kMenuBatteryY = 55;
 constexpr int kMenuBatteryWidth = 288, kMenuBatteryHeight = 24;
@@ -14,6 +14,7 @@ inline const char *menuTitle(MenuPage page) {
     case MenuPage::Display: return "DISPLAY";
     case MenuPage::Timeout: return "POWER / TIMEOUT";
     case MenuPage::Animation: return "ANIMATION";
+    case MenuPage::Radar: return "RADAR";
     default: return "BADGE MENU";
   }
 }
@@ -23,11 +24,12 @@ struct MenuButton {
   const char *label;
 };
 constexpr MenuButton kMenuButtons[] = {
-    {93, 110, 280, 44, "playback", "PLAYBACK"},
-    {93, 174, 280, 44, "display", "DISPLAY"},
-    {93, 238, 280, 44, "timeout", "TIMEOUT"},
-    {83, 310, 142, 46, "sleep", "SLEEP/OFF"},
-    {241, 310, 142, 46, "back", "BACK"},
+    {93, 104, 280, 42, "playback", "PLAYBACK"},
+    {93, 156, 280, 42, "display", "DISPLAY"},
+    {93, 208, 280, 42, "radar", "RADAR"},
+    {93, 260, 280, 42, "timeout", "TIMEOUT"},
+    {83, 316, 142, 46, "sleep", "SLEEP/OFF"},
+    {241, 316, 142, 46, "back", "BACK"},
 };
 constexpr MenuButton kPlaybackButtons[] = {
     {93, 110, 280, 44, "slideshow", "AUTO"},
@@ -50,7 +52,8 @@ constexpr MenuButton kTimeoutButtons[] = {
     {315, 130, 58, 46, "usb_sleep_up", "+"},
     {93, 230, 58, 46, "battery_sleep_down", "-"},
     {315, 230, 58, 46, "battery_sleep_up", "+"},
-    {158, 330, 150, 46, "back", "BACK"},
+    {83, 330, 142, 46, "power_off", "POWER OFF"},
+    {241, 330, 142, 46, "back", "BACK"},
 };
 constexpr MenuButton kAnimationButtons[] = {
     {93, 105, 280, 46, "transition_next", "CUT"},
@@ -59,6 +62,15 @@ constexpr MenuButton kAnimationButtons[] = {
     {315, 273, 58, 46, "rotation_slower", "+"},
     {158, 354, 150, 46, "back", "BACK"},
 };
+constexpr MenuButton kRadarButtons[] = {
+    {93, 102, 280, 42, "radar_toggle", "RADAR: OFF"},
+    {93, 152, 280, 42, "radar_scope", "LIVE SCOPE"},
+    {93, 202, 280, 42, "radar_sound", "SFX: OFF"},
+    {93, 252, 280, 42, "radar_standby", "STANDBY: OFF"},
+    {83, 302, 142, 42, "radar_alert", "UI: FULL"},
+    {241, 302, 142, 42, "radar_demo", "TEST"},
+    {158, 354, 150, 40, "back", "BACK"},
+};
 inline const MenuButton *pageButtons(MenuPage page, size_t &count) {
 #define PAGE_BUTTONS(array) count = sizeof(array) / sizeof(array[0]); return array
   switch (page) {
@@ -66,6 +78,7 @@ inline const MenuButton *pageButtons(MenuPage page, size_t &count) {
     case MenuPage::Display: PAGE_BUTTONS(kDisplayButtons);
     case MenuPage::Timeout: PAGE_BUTTONS(kTimeoutButtons);
     case MenuPage::Animation: PAGE_BUTTONS(kAnimationButtons);
+    case MenuPage::Radar: PAGE_BUTTONS(kRadarButtons);
     default: PAGE_BUTTONS(kMenuButtons);
   }
 #undef PAGE_BUTTONS
@@ -76,6 +89,7 @@ inline const char *menuPageName(MenuPage page) {
     case MenuPage::Display: return "display";
     case MenuPage::Timeout: return "timeout";
     case MenuPage::Animation: return "animation";
+    case MenuPage::Radar: return "radar";
     default: return "main";
   }
 }
@@ -88,7 +102,9 @@ inline bool menuActionAllowed(MenuPage page, const char *action, bool rotating) 
   return false;
 }
 inline const char *menuButtonLabel(const MenuButton &button, bool slideshow,
-                                   bool shuffle, unsigned transition, unsigned motion) {
+                                   bool shuffle, unsigned transition, unsigned motion,
+                                   bool radarEnabled = false, unsigned radarAlert = 0,
+                                   bool sfxEnabled = false, bool radarStandby = false) {
   if (!strcmp(button.action, "slideshow")) return slideshow ? "AUTO: ON" : "AUTO: OFF";
   if (!strcmp(button.action, "shuffle")) return shuffle ? "SHUFFLE: ON" : "SHUFFLE: OFF";
   if (!strcmp(button.action, "transition_next")) {
@@ -98,6 +114,13 @@ inline const char *menuButtonLabel(const MenuButton &button, bool slideshow,
   if (!strcmp(button.action, "motion_next")) {
     constexpr const char *labels[] = {"MOTION: OFF", "MOTION: SHIFT", "MOTION: ROTATE", "MOTION: GRAVITY"};
     return labels[motion];
+  }
+  if (!strcmp(button.action, "radar_toggle")) return radarEnabled ? "RADAR: ON" : "RADAR: OFF";
+  if (!strcmp(button.action, "radar_sound")) return sfxEnabled ? "SFX: ON" : "SFX: OFF";
+  if (!strcmp(button.action, "radar_standby")) return radarStandby ? "STANDBY: ON" : "STANDBY: OFF";
+  if (!strcmp(button.action, "radar_alert")) {
+    constexpr const char *labels[] = {"UI: FULL", "UI: RIM", "UI: OFF"};
+    return labels[radarAlert % 3U];
   }
   return button.label;
 }

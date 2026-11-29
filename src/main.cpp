@@ -23,6 +23,12 @@
 #include "battery_status.h"
 #include "picture_player.h"
 #include "touch_gesture.h"
+#include "radar_protocol.h"
+#include "radar_matcher.h"
+#include "radar_graphics.h"
+#include "radar_ble.h"
+#include "sfx_format.h"
+#include "badge_audio.h"
 #include <driver/gpio.h>
 #include <algorithm>
 #include <vector>
@@ -35,6 +41,7 @@ constexpr uint32_t kMaxSlot = BadgeJpeg::kMaxSlot;
 constexpr uint32_t kChunkTimeout = 10000;
 constexpr uint32_t kTransferTimeout = 90000;
 constexpr char kTemporary[] = "/upload.tmp";
+constexpr char kSfxTemporary[] = "/sfx.tmp";
 static_assert(kFrameBytes == 434312, "Host and panel geometry must agree");
 constexpr uint8_t kBootPin = 0; // ESP32-S3 BOOT is GPIO0.
 constexpr uint16_t kIntervals[] = {2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600};
@@ -128,13 +135,108 @@ uint32_t fingerLastEvent = 0;
 int16_t fingerLastX = 0, fingerLastY = 0;
 bool suppressTouch = false;
 uint32_t touchSuppressedAt = 0;
-char commandLine[96];
+char commandLine[192];
 size_t commandLength = 0;
 bool commandInvalid = false;
 uint32_t commandLastByte = 0;
 
+BadgeRadar::Profile radarProfile;
+BadgeRadar::RadarEngine radarEngine;
+BadgeRadar::BleRadio radarBle;
+uint32_t radarBadgeUid = 1U;
+bool radarEnabled = false;
+BadgeRadar::AlertMode radarAlertMode = BadgeRadar::AlertMode::Full;
+bool radarStandbyEnabled = false;
+bool radarStandbyActive = false;
+bool standbyPulseWake = false;
+uint8_t radarWakeMode = 2U; // 0=silent, 1=audio_only, 2=wake_pulse
+bool cpuScaledDown = false;
+bool radarScopeOpen = false;
+uint32_t radarScopeLastFrame = 0;
+bool radarAlertActive = false;
+uint32_t radarAlertStarted = 0;
+uint32_t radarAlertLastFrame = 0;
+BadgeRadar::AlertEvent radarAlert;
+uint8_t radarDemoStep = 0;
+uint32_t clockBaseEpoch = 0;
+uint32_t clockBaseMillis = 0;
+bool clockSynced = false;
+
+BadgeSfx::AudioEngine audio;
+BadgeSfx::SoundBindings sfxBindings;
+bool sfxEnabled = false;
+uint8_t sfxVolume = 75U;
+struct SfxSlotEntry {
+  bool occupied = false;
+  uint32_t bytes = 0;
+  uint32_t transferCrc = 0;
+  BadgeSfx::Header header;
+};
+SfxSlotEntry sfxCatalog[BadgeSfx::kMaxSlots];
+uint16_t sfxSlotMask = 0;
+
 const char *requestPmicPowerOff(bool automatic);
 void executePmicPowerOff();
+const char *restorePicture();
+const char *setRadarScope(bool open);
+void dismissRadarAlert(bool restore = true);
+void playMatchAudio(const BadgeRadar::MatchResult &match);
+
+void syncRadarStandbyPolicy() {
+  autoSleep.radarStandbyEnabled = radarEnabled && radarStandbyEnabled;
+}
+
+bool saveRadarPeerMemory() {
+  if (!preferencesOk) return false;
+  BadgeRadar::PeerMemoryStore store;
+  radarEngine.exportPeerMemory(store);
+  if (preferences.putBytes("radar_peers", &store, sizeof(store)) != sizeof(store)) {
+    preferencesOk = false;
+    return false;
+  }
+  return true;
+}
+
+void restoreActiveCpu() {
+  if (cpuScaledDown) {
+    setCpuFrequencyMhz(240);
+    cpuScaledDown = false;
+  }
+}
+
+void applyStandbyCpuIfIdle() {
+  if (radarStandbyActive && sleeping && !standbyPulseWake && !audio.playing() &&
+      !commandLength && !Serial.available()) {
+    if (!cpuScaledDown) {
+      setCpuFrequencyMhz(80);
+      cpuScaledDown = true;
+    }
+  } else {
+    restoreActiveCpu();
+  }
+}
+
+const char *wakeModeName(uint8_t mode) {
+  return mode == 0 ? "silent" : mode == 1 ? "audio" : "pulse";
+}
+
+void sfxPath(uint8_t slot, char *path, size_t length) {
+  snprintf(path, length, "/sfx%u.bsfx", static_cast<unsigned>(slot));
+}
+
+uint32_t currentTimestampSec() {
+  const uint32_t now = millis();
+  return clockSynced ? clockBaseEpoch + (now - clockBaseMillis) / 1000U : now / 1000U;
+}
+
+uint16_t radarThemeAccent() {
+  if (radarProfile.accentRgb != 0) return BadgeRadar::rgb888To565(radarProfile.accentRgb);
+  const int bit = BadgeRadar::lowestBit64(radarProfile.gameMask);
+  if (const auto *game = bit >= 0 ? BadgeRadar::findGame(static_cast<uint8_t>(bit)) : nullptr) {
+    return game->primaryColor;
+  }
+  return 0x3EDF; // Rhodes Cyan default
+}
 
 bool shutdownInputsIdle() {
   return PmicPowerOff::inputsIdle({fingerDown, suppressTouch || touchInterrupt,
@@ -382,7 +484,7 @@ BatteryStatus readBatteryStatus(int reg00) {
 void drawBatteryRow(FrameCanvas &canvas, const BatteryStatus &battery) {
   char text[32];
   battery.text(text, sizeof(text));
-  canvas.fillRect(kMenuBatteryX, kMenuBatteryY, kMenuBatteryWidth, kMenuBatteryHeight, 0x0843);
+  canvas.fillRect(kMenuBatteryX, kMenuBatteryY, kMenuBatteryWidth, kMenuBatteryHeight, 0x0021);
   menuText(canvas, text, 233, kMenuBatteryTextY, 2, 0xBDF7);
 }
 
@@ -403,28 +505,50 @@ void updateMenuBattery(int reg00) {
 
 void drawMenu() {
   if (!displayOk || !frame || sleeping || !menuOpen) return;
+  auto *pixels = reinterpret_cast<uint16_t *>(frame);
+  const uint16_t accent = radarThemeAccent();
+  BadgeRadar::renderMenuBackdrop(pixels, accent);
   FrameCanvas canvas(frame);
-  canvas.fillScreen(0x0843);
   menuText(canvas, menuTitle(menuPage), 233, kMenuTitleY, 2, 0xFFFF);
   menuBattery = readBatteryStatus(pmuOk ? power.readRegister(XPOWERS_AXP2101_STATUS1) : -1);
   drawBatteryRow(canvas, menuBattery);
-  char picture[24];
-  if (current >= 0) snprintf(picture, sizeof(picture), "Picture %d", current + 1);
-  else snprintf(picture, sizeof(picture), "No picture");
+  char picture[36];
+  if (menuPage == MenuPage::Radar) {
+    snprintf(picture, sizeof(picture), "%u tags  |  %u nearby",
+             BadgeRadar::popcount64(radarProfile.gameMask),
+             static_cast<unsigned>(radarEngine.activeTrackCount(millis())));
+  } else if (current >= 0) {
+    snprintf(picture, sizeof(picture), "Picture %d", current + 1);
+  } else {
+    snprintf(picture, sizeof(picture), "No picture");
+  }
   menuText(canvas, picture, 233, kMenuPictureY, 1, 0xBDF7);
   size_t buttonCount = 0;
   const MenuButton *buttons = menuButtons(buttonCount);
   for (size_t i = 0; i < buttonCount; ++i) {
     const auto &button = buttons[i];
-    canvas.fillRoundRect(button.x, button.y, button.width, button.height, 12, 0x1230);
     const char *label = menuButtonLabel(button, slideshowEnabled, player.shuffle(),
-                                      animation.transition, animation.motion);
+                                      animation.transition, animation.motion,
+                                      radarEnabled, static_cast<unsigned>(radarAlertMode),
+                                      sfxEnabled, radarStandbyEnabled);
     const bool enabled = menuActionAllowed(menuPage, button.action, animation.motion == 2) &&
                          (strcmp(button.action, "previous") != 0 || player.previousAvailable());
+    const bool highlighted =
+        (strcmp(button.action, "radar_toggle") == 0 && radarEnabled) ||
+        (strcmp(button.action, "radar") == 0 && radarEnabled) ||
+        (strcmp(button.action, "radar_sound") == 0 && sfxEnabled) ||
+        (strcmp(button.action, "radar_standby") == 0 && radarStandbyEnabled) ||
+        (strcmp(button.action, "radar_scope") == 0) ||
+        (strcmp(button.action, "slideshow") == 0 && slideshowEnabled) ||
+        (strcmp(button.action, "shuffle") == 0 && player.shuffle());
+    const uint16_t fill = highlighted ? BadgeRadar::blend565(0x0883, accent, 48U) : 0x08C4;
+    const uint16_t border = highlighted ? accent : (enabled ? 0x3A2B : 0x1947);
+    BadgeRadar::renderGlassButton(pixels, button.x, button.y, button.width, button.height,
+                                  fill, border, highlighted);
     menuText(canvas, label, button.x + button.width / 2,
              button.y + (button.height - 16) / 2, 2, enabled ? 0xFFFF : 0x7BEF);
   }
-  char value[32];
+  char value[40];
   if (menuPage == MenuPage::Timeout) {
     menuText(canvas, "USB SCREEN", 233, 105, 2, 0xBDF7);
     timeoutText(value, sizeof(value), autoSleep.usbSeconds);
@@ -451,8 +575,14 @@ void drawMenu() {
     snprintf(value, sizeof(value), "%u", brightness);
     menuText(canvas, value, 233, 165, 2, 0xFFFF);
     menuText(canvas, "BRIGHTNESS", 233, 110, 1, 0xBDF7);
+  } else if (menuPage == MenuPage::Radar) {
+    snprintf(value, sizeof(value), "BLE %s | SFX %u | #%lu",
+             radarEnabled ? (radarBle.ok() ? "ON" : "ERR") : "OFF",
+             static_cast<unsigned>(audio.ok ? (sfxEnabled ? sfxVolume : 0U) : 0U),
+             static_cast<unsigned long>(radarEngine.totalEncounters()));
+    menuText(canvas, value, 233, 404, 1, radarEnabled && !radarBle.ok() ? 0xFC80 : 0xBDF7);
   }
-  gfx.draw16bitRGBBitmap(0, 0, reinterpret_cast<uint16_t *>(frame), LCD_WIDTH, LCD_HEIGHT);
+  gfx.draw16bitRGBBitmap(0, 0, pixels, LCD_WIDTH, LCD_HEIGHT);
 }
 
 bool rememberCurrent(int value) {
@@ -464,12 +594,19 @@ bool rememberCurrent(int value) {
 }
 
 void refreshGravity(bool prime = false) {
-  gravity.enable(animation.motion == 3 && current >= 0 && !sleeping && !menuOpen, prime);
+  gravity.enable(animation.motion == 3 && current >= 0 && !sleeping && !menuOpen && !radarScopeOpen && !radarAlertActive, prime);
   gravity.poll();
   animation.gravityAngle(gravity.pose.angle);
 }
 
 void wakePanel() {
+  restoreActiveCpu();
+  if (radarStandbyActive) {
+    radarStandbyActive = false;
+    standbyPulseWake = false;
+    radarBle.setScanTiming(BadgeRadar::BleRadio::kDefaultScanPeriodMs,
+                           BadgeRadar::BleRadio::kDefaultScanDurationMs);
+  }
   if (sleeping) {
     if (displayOk) { gfx.displayOn(); enablePanelSync(); }
     animation.pauseClock();
@@ -485,12 +622,15 @@ const char *showPicture(unsigned slot, bool remember = true, bool manual = true,
   if (!displayOk) return "display_unavailable";
   if (remember && !preferencesOk) return "preferences_unavailable";
   if (!animationOk) return "psram_unavailable";
+  radarScopeOpen = false;
+  radarAlertActive = false;
   const bool animate = !sleeping && !menuOpen;
   animation.cancel(brightness);
   uint32_t crc;
   const char *error = loadPicture(slot, crc, reinterpret_cast<uint8_t *>(animation.nextSource()));
   if (error) return error;
   const bool wasSleeping = sleeping;
+  if (wasSleeping) restoreActiveCpu();
   if (wasSleeping && displayOk) { gfx.displayOn(); enablePanelSync(); gfx.setBrightness(brightness); }
   error = animation.prepareImage(animate, brightness, !menuOpen || closeMenu);
   if (!error && remember && !rememberCurrent(slot)) {
@@ -551,14 +691,39 @@ const char *restorePicture() {
   return nullptr;
 }
 
+const char *enterRadarStandby() {
+  if (!displayOk) return "display_unavailable";
+  clearGesture();
+  resetSlideshowTimer();
+  animation.cancel(brightness);
+  menuOpen = false;
+  radarScopeOpen = false;
+  radarAlertActive = false;
+  standbyPulseWake = false;
+  gfx.setBrightness(0);
+  gfx.displayOff();
+  sleeping = true;
+  radarStandbyActive = true;
+  radarBle.setScanTiming(4500U, 280U); // Low-duty ~6% standby scan cycle
+  refreshGravity();
+  applyStandbyCpuIfIdle();
+  return nullptr;
+}
+
 const char *setSleeping(bool value) {
   if (!displayOk) return "display_unavailable";
   const uint32_t now = millis();
   autoSleep.activity(now);
+  syncRadarStandbyPolicy();
   if (value) {
-    const auto source = AutoSleep::decodeSupply(pmuOk ? power.readRegister(XPOWERS_AXP2101_STATUS1) : -1);
+    const int reg00 = pmuOk ? power.readRegister(XPOWERS_AXP2101_STATUS1) : -1;
+    const auto source = AutoSleep::decodeSupply(reg00);
     if (autoSleep.updateSupply(source, now)) autoPowerOffBlocked = false;
     if (source == AutoSleep::Supply::Battery) {
+      const BatteryStatus bat = readBatteryStatus(reg00);
+      if (autoSleep.radarStandbyEnabled && !AutoSleep::standbyBatteryCritical(bat.percent)) {
+        return enterRadarStandby();
+      }
       const char *error = requestPmicPowerOff(false);
       if (error) return error;
       menuOpen = false;
@@ -567,12 +732,16 @@ const char *setSleeping(bool value) {
       return nullptr;
     }
   }
-  if (sleeping == value) return nullptr;
+  if (sleeping == value && !standbyPulseWake) return nullptr;
   clearGesture();
   resetSlideshowTimer();
   if (value) {
     animation.cancel(brightness);
     menuOpen = false;
+    radarScopeOpen = false;
+    radarAlertActive = false;
+    radarStandbyActive = false;
+    standbyPulseWake = false;
     gfx.setBrightness(0);
     gfx.displayOff();
     sleeping = true;
@@ -589,11 +758,14 @@ const char *setSleeping(bool value) {
 const char *requestPmicPowerOff(bool automatic) {
   if (!pmuOk) return "pmu_unavailable";
   if (!pmicPowerOffReady) return "poweroff_unavailable";
+  restoreActiveCpu();
   const uint32_t now = millis();
   const auto source = AutoSleep::decodeSupply(power.readRegister(XPOWERS_AXP2101_STATUS1));
   if (autoSleep.updateSupply(source, now)) autoPowerOffBlocked = false;
   if (source != AutoSleep::Supply::Battery) return "battery_power_required";
   if (automatic && !autoSleep.due(now)) return "idle_timeout_reset";
+  radarStandbyActive = false;
+  standbyPulseWake = false;
   pendingPowerOff = automatic ? PowerOffReason::AutomaticTimeout : PowerOffReason::ManualSleep;
   return nullptr;
 }
@@ -604,11 +776,13 @@ void executePmicPowerOff() {
     return;
   }
   pendingPowerOff = PowerOffReason::None;
+  restoreActiveCpu();
   Serial.flush(); // Complete the request acknowledgement before the final source check.
   const bool shutdownIssued = PmicPowerOff::shutdownOnBattery(
       power, pmuOk, pmicPowerOffReady, XPOWERS_AXP2101_STATUS1, [&] {
         // The preceding STATUS1 read gates every peripheral change; abort leaves them untouched.
         animation.cancel(brightness);
+        audio.shutdown();
         if (displayOk) {
           gfx.setBrightness(0);
           gfx.displayOff();
@@ -617,6 +791,7 @@ void executePmicPowerOff() {
           detachInterrupt(digitalPinToInterrupt(TP_INT));
           touch.sleep();
         }
+        radarBle.stop();
         gravity.enable(false);
       });
   if (!shutdownIssued) {
@@ -627,23 +802,44 @@ void executePmicPowerOff() {
 }
 void pollAutoSleep() {
   const uint32_t now = millis();
+  syncRadarStandbyPolicy();
   static uint32_t lastSupplyPoll = 0;
   static bool supplyPolled = false;
+  static int lastReg00 = -1;
   if (!supplyPolled || now - lastSupplyPoll >= 250) {
     supplyPolled = true;
     lastSupplyPoll = now;
     // STATUS1 bit 5 is VBUS-good, independent of charging or USB host presence.
-    const int status = pmuOk ? power.readRegister(XPOWERS_AXP2101_STATUS1) : -1;
-    const auto source = AutoSleep::decodeSupply(status);
+    lastReg00 = pmuOk ? power.readRegister(XPOWERS_AXP2101_STATUS1) : -1;
+    const auto source = AutoSleep::decodeSupply(lastReg00);
     if (autoSleep.updateSupply(source, now)) autoPowerOffBlocked = false;
-    updateMenuBattery(status);
+    updateMenuBattery(lastReg00);
   }
   if (sleeping && autoSleep.supply == AutoSleep::Supply::Battery) {
+    const BatteryStatus bat = readBatteryStatus(lastReg00);
+    if (autoSleep.radarStandbyEnabled && !AutoSleep::standbyBatteryCritical(bat.percent)) {
+      if (!radarStandbyActive) {
+        radarStandbyActive = true;
+        radarBle.setScanTiming(4500U, 280U);
+      }
+      applyStandbyCpuIfIdle();
+      return;
+    }
+    radarStandbyActive = false;
+    standbyPulseWake = false;
+    restoreActiveCpu();
     if (pendingPowerOff == PowerOffReason::None && !autoPowerOffBlocked) {
       if (requestPmicPowerOff(false)) autoPowerOffBlocked = true;
       else pendingPowerOff = PowerOffReason::ScreenOffBattery;
     }
     return;
+  }
+  if (sleeping && autoSleep.supply != AutoSleep::Supply::Battery && radarStandbyActive) {
+    radarStandbyActive = false;
+    standbyPulseWake = false;
+    restoreActiveCpu();
+    radarBle.setScanTiming(BadgeRadar::BleRadio::kDefaultScanPeriodMs,
+                           BadgeRadar::BleRadio::kDefaultScanDurationMs);
   }
   if (pendingPowerOff != PowerOffReason::None) return;
   if (sleeping || fingerDown || suppressTouch || touchInterrupt || commandLength || commandInvalid ||
@@ -658,7 +854,8 @@ void pollAutoSleep() {
   }
   // Refresh supply at the timeout boundary so a newly attached USB source
   // cannot be treated as a battery timeout (or vice versa).
-  const auto supply = AutoSleep::decodeSupply(pmuOk ? power.readRegister(XPOWERS_AXP2101_STATUS1) : -1);
+  const int reg00 = pmuOk ? power.readRegister(XPOWERS_AXP2101_STATUS1) : -1;
+  const auto supply = AutoSleep::decodeSupply(reg00);
   if (autoSleep.updateSupply(supply, millis())) {
     autoPowerOffBlocked = false;
     return;
@@ -668,6 +865,13 @@ void pollAutoSleep() {
   if (action == AutoSleep::TimeoutAction::ScreenOff) {
     setSleeping(true);
     return;
+  }
+  if (action == AutoSleep::TimeoutAction::RadarStandby) {
+    const BatteryStatus bat = readBatteryStatus(reg00);
+    if (!AutoSleep::standbyBatteryCritical(bat.percent)) {
+      enterRadarStandby();
+      return;
+    }
   }
   if (autoPowerOffBlocked || !pmicPowerOffReady) {
     autoPowerOffBlocked = true;
@@ -685,6 +889,8 @@ const char *setMenu(bool open) {
   if (open) {
     wakePanel();
     animation.cancel(brightness);
+    radarScopeOpen = false;
+    radarAlertActive = false;
     menuOpen = true;
     menuPage = MenuPage::Main;
     refreshGravity();
@@ -787,16 +993,426 @@ const char *setAnimation(uint8_t transition, uint8_t motion, uint16_t period) {
   return nullptr;
 }
 
+bool inspectSfxFile(File &file, BadgeSfx::Header &header, uint32_t &transferCrc) {
+  if (!file || !file.seek(0)) return false;
+  const size_t totalLen = file.size();
+  if (totalLen < BadgeSfx::kHeaderBytes || totalLen > BadgeSfx::kMaxFileBytes) return false;
+  uint8_t hdrBytes[BadgeSfx::kHeaderBytes];
+  if (file.read(hdrBytes, sizeof(hdrBytes)) != sizeof(hdrBytes)) return false;
+  if (!BadgeSfx::parseHeader(hdrBytes, sizeof(hdrBytes), totalLen, header)) return false;
+  uint32_t fullSum = updateCrc(0xFFFFFFFFU, hdrBytes, sizeof(hdrBytes));
+  uint32_t paySum = 0xFFFFFFFFU;
+  size_t remaining = header.payloadBytes;
+  while (remaining > 0) {
+    const size_t chunk = min(sizeof(ioBuffer), remaining);
+    if (file.read(ioBuffer, chunk) != chunk) return false;
+    fullSum = updateCrc(fullSum, ioBuffer, chunk);
+    paySum = updateCrc(paySum, ioBuffer, chunk);
+    remaining -= chunk;
+    delay(0);
+    tickBootAnimation();
+  }
+  if ((paySum ^ 0xFFFFFFFFU) != header.payloadCrc32) return false;
+  transferCrc = fullSum ^ 0xFFFFFFFFU;
+  return true;
+}
+
+bool playSfxSlotFile(uint8_t slot) {
+  if (!storageOk || !audio.ok || slot >= BadgeSfx::kMaxSlots || !sfxCatalog[slot].occupied) return false;
+  char path[24];
+  sfxPath(slot, path, sizeof(path));
+  File file = LittleFS.open(path, FILE_READ);
+  if (!file || file.size() != sfxCatalog[slot].bytes) return false;
+  if (!file.seek(BadgeSfx::kHeaderBytes)) return false;
+  const size_t payloadLen = sfxCatalog[slot].header.payloadBytes;
+  uint8_t *buf = static_cast<uint8_t *>(heap_caps_malloc(payloadLen, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (!buf) return false;
+  const size_t got = file.read(buf, payloadLen);
+  file.close();
+  bool started = false;
+  if (got == payloadLen) {
+    restoreActiveCpu();
+    started = audio.playBsfx(sfxCatalog[slot].header, buf, payloadLen);
+  }
+  heap_caps_free(buf);
+  return started;
+}
+
+void playMatchAudio(const BadgeRadar::MatchResult &match) {
+  if (!sfxEnabled || !audio.ok || sfxVolume == 0) return;
+  restoreActiveCpu();
+  const int8_t slot = BadgeSfx::resolveSoundSlot(match, sfxBindings, sfxSlotMask);
+  if (slot >= 0 && playSfxSlotFile(static_cast<uint8_t>(slot))) return;
+  audio.playChime(match.tier);
+}
+
+const char *setSfxConfig(bool enabled, uint8_t volume) {
+  if (volume > 100U) return "invalid_sfx_arguments";
+  if (!preferencesOk) return "preferences_unavailable";
+  if (preferences.getBool("sfx_en", false) != enabled &&
+      preferences.putBool("sfx_en", enabled) != 1) {
+    preferencesOk = false;
+    return "preferences_write";
+  }
+  if (preferences.getUChar("sfx_vol", 75) != volume &&
+      preferences.putUChar("sfx_vol", volume) != 1) {
+    preferencesOk = false;
+    return "preferences_write";
+  }
+  sfxEnabled = enabled;
+  sfxVolume = volume;
+  audio.setVolume(sfxVolume);
+  if (!sfxEnabled) audio.stop();
+  autoSleep.activity(millis());
+  if (menuOpen) drawMenu();
+  return nullptr;
+}
+
+const char *setSfxBind(const char *target, int slot) {
+  if (!preferencesOk) return "preferences_unavailable";
+  if (slot < -1 || slot >= static_cast<int>(BadgeSfx::kMaxSlots)) return "invalid_sfx_slot";
+  BadgeSfx::SoundBindings next = sfxBindings;
+  if (strcmp(target, "default") == 0) {
+    next.defaultSlot = static_cast<int8_t>(slot);
+  } else if (strcmp(target, "tier1") == 0) {
+    next.tierSlots[0] = static_cast<int8_t>(slot);
+  } else if (strcmp(target, "tier2") == 0) {
+    next.tierSlots[1] = static_cast<int8_t>(slot);
+  } else if (strcmp(target, "tier3") == 0) {
+    next.tierSlots[2] = static_cast<int8_t>(slot);
+  } else {
+    int gameIdx = -1;
+    if (strncmp(target, "game", 4) == 0) {
+      uint32_t idx = 0;
+      if (target[4] && target[4] >= '0' && target[4] <= '9') {
+        char *end = nullptr;
+        unsigned long parsed = strtoul(target + 4, &end, 10);
+        if (end && !*end && parsed < BadgeRadar::kPresetGameCount) gameIdx = static_cast<int>(parsed);
+        (void)idx;
+      }
+    } else {
+      for (size_t i = 0; i < BadgeRadar::kPresetGameCount; ++i) {
+        if (strcmp(target, BadgeRadar::kPresetGames[i].id) == 0) {
+          gameIdx = static_cast<int>(i);
+          break;
+        }
+      }
+    }
+    if (gameIdx < 0) return "invalid_sfx_target";
+    next.gameSlots[gameIdx] = static_cast<int8_t>(slot);
+  }
+  if (preferences.putBytes("sfx_bind", &next, sizeof(next)) != sizeof(next)) {
+    preferencesOk = false;
+    return "preferences_write";
+  }
+  sfxBindings = next;
+  autoSleep.activity(millis());
+  return nullptr;
+}
+
+const char *deleteSfxSlot(uint8_t slot) {
+  if (!storageOk) return "storage_unavailable";
+  if (slot >= BadgeSfx::kMaxSlots) return "invalid_sfx_slot";
+  if (!sfxCatalog[slot].occupied) return "empty_sfx_slot";
+  char path[24];
+  sfxPath(slot, path, sizeof(path));
+  if (!LittleFS.remove(path)) return "storage_delete";
+  sfxCatalog[slot] = SfxSlotEntry{};
+  sfxSlotMask &= static_cast<uint16_t>(~(1U << slot));
+  storageUsed = LittleFS.usedBytes();
+  autoSleep.activity(millis());
+  return nullptr;
+}
+
+const char *setRadarStandby(bool enabled, uint8_t wakeMode) {
+  if (wakeMode > 2U) return "invalid_radar_arguments";
+  if (!preferencesOk) return "preferences_unavailable";
+  if (preferences.getBool("radar_sby", false) != enabled &&
+      preferences.putBool("radar_sby", enabled) != 1) {
+    preferencesOk = false;
+    return "preferences_write";
+  }
+  if (preferences.getUChar("radar_wake", 2) != wakeMode &&
+      preferences.putUChar("radar_wake", wakeMode) != 1) {
+    preferencesOk = false;
+    return "preferences_write";
+  }
+  radarStandbyEnabled = enabled;
+  radarWakeMode = wakeMode;
+  syncRadarStandbyPolicy();
+  autoSleep.activity(millis());
+  if (menuOpen) drawMenu();
+  return nullptr;
+}
+
+void dismissRadarAlert(bool restore) {
+  if (!radarAlertActive) return;
+  radarAlertActive = false;
+  if (standbyPulseWake) {
+    standbyPulseWake = false;
+    if (restore && autoSleep.supply == AutoSleep::Supply::Battery && autoSleep.radarStandbyEnabled) {
+      enterRadarStandby();
+      return;
+    }
+  }
+  if (restore && !sleeping && !menuOpen && !radarScopeOpen) {
+    refreshGravity(true);
+    restorePicture();
+    animation.pauseClock();
+    resetSlideshowTimer();
+  }
+}
+
+void drawRadarScopeFrame(uint32_t nowMs) {
+  if (!displayOk || !frame || sleeping || !radarScopeOpen) return;
+  BadgeRadar::LivePeerTrack tracks[BadgeRadar::RadarEngine::kMaxTracks];
+  const size_t count = radarEngine.copyActiveTracks(tracks, BadgeRadar::RadarEngine::kMaxTracks, nowMs);
+  auto *pixels = reinterpret_cast<uint16_t *>(frame);
+  BadgeRadar::renderRadarScope(pixels, nowMs, radarProfile, tracks, count, radarEngine.totalEncounters());
+  gfx.draw16bitRGBBitmap(0, 0, pixels, LCD_WIDTH, LCD_HEIGHT);
+  radarScopeLastFrame = nowMs;
+}
+
+const char *setRadarScope(bool open) {
+  if (!displayOk) return "display_unavailable";
+  if (open && !frame) return "psram_unavailable";
+  clearGesture();
+  autoSleep.activity(millis());
+  resetSlideshowTimer();
+  if (open) {
+    wakePanel();
+    animation.cancel(brightness);
+    menuOpen = false;
+    radarAlertActive = false;
+    radarScopeOpen = true;
+    refreshGravity();
+    drawRadarScopeFrame(millis());
+    return nullptr;
+  }
+  if (!radarScopeOpen) return nullptr;
+  radarScopeOpen = false;
+  refreshGravity(true);
+  const char *error = restorePicture();
+  animation.pauseClock();
+  return error;
+}
+
+void triggerRadarAlert(const BadgeRadar::AlertEvent &event) {
+  if (sleeping) {
+    if (!radarStandbyActive) return;
+    if (radarWakeMode == 0U) return; // Silent standby logging only
+    if (radarWakeMode == 1U) {
+      playMatchAudio(event.match);
+      return;
+    }
+    // WakePulse: temporarily light up the circular AMOLED for 6s + play sound, then return to standby.
+    if (!displayOk || !frame || radarAlertMode == BadgeRadar::AlertMode::Quiet) {
+      playMatchAudio(event.match);
+      return;
+    }
+    restoreActiveCpu();
+    gfx.displayOn();
+    enablePanelSync();
+    gfx.setBrightness(brightness);
+    sleeping = false;
+    standbyPulseWake = true;
+    radarAlert = event;
+    radarAlertActive = true;
+    radarAlertStarted = millis();
+    radarAlertLastFrame = 0;
+    playMatchAudio(event.match);
+    return;
+  }
+
+  playMatchAudio(event.match);
+  if (radarAlertMode == BadgeRadar::AlertMode::Quiet) return;
+  if (menuOpen || radarScopeOpen || !displayOk || !frame) return;
+  animation.cancel(brightness);
+  radarAlert = event;
+  radarAlertActive = true;
+  radarAlertStarted = millis();
+  radarAlertLastFrame = 0;
+  refreshGravity();
+}
+
+const char *setRadar(bool enabled, uint8_t alertModeValue) {
+  if (alertModeValue > 2U) return "invalid_radar_arguments";
+  if (!preferencesOk) return "preferences_unavailable";
+  const auto nextMode = static_cast<BadgeRadar::AlertMode>(alertModeValue);
+  if (enabled && !radarBle.setEnabled(true, radarProfile, millis())) {
+    radarEnabled = false;
+    syncRadarStandbyPolicy();
+    return "ble_unavailable";
+  }
+  if (!enabled) {
+    radarBle.setEnabled(false, radarProfile, millis());
+    radarAlertActive = false;
+    radarStandbyActive = false;
+    standbyPulseWake = false;
+  }
+  if (preferences.getBool("radar_en", false) != enabled &&
+      preferences.putBool("radar_en", enabled) != 1) {
+    preferencesOk = false;
+    return "preferences_write";
+  }
+  if (preferences.getUChar("radar_alert", 0) != alertModeValue &&
+      preferences.putUChar("radar_alert", alertModeValue) != 1) {
+    preferencesOk = false;
+    return "preferences_write";
+  }
+  radarEnabled = enabled;
+  radarAlertMode = nextMode;
+  syncRadarStandbyPolicy();
+  autoSleep.activity(millis());
+  if (menuOpen) drawMenu();
+  return nullptr;
+}
+
+const char *setRadarProfile(uint64_t gameMask, const uint32_t customTags[BadgeRadar::kMaxCustomTags],
+                            uint32_t accentRgb, const char *nickname) {
+  if (!preferencesOk) return "preferences_unavailable";
+  BadgeRadar::Profile updated = radarProfile;
+  updated.gameMask = gameMask;
+  for (size_t i = 0; i < BadgeRadar::kMaxCustomTags; ++i) {
+    updated.customTags[i] = customTags[i] & 0xFFFFFFU;
+  }
+  updated.accentRgb = accentRgb & 0xFFFFFFU;
+  if (nickname) {
+    BadgeRadar::copyUtf8Bounded(updated.nickname, BadgeRadar::kMaxNicknameBytes, nickname);
+  }
+  if (preferences.putULong64("radar_gmask", updated.gameMask) != sizeof(uint64_t) ||
+      preferences.putUInt("radar_c0", updated.customTags[0]) != sizeof(uint32_t) ||
+      preferences.putUInt("radar_c1", updated.customTags[1]) != sizeof(uint32_t) ||
+      preferences.putUInt("radar_c2", updated.customTags[2]) != sizeof(uint32_t) ||
+      preferences.putUInt("radar_c3", updated.customTags[3]) != sizeof(uint32_t) ||
+      preferences.putUInt("radar_acc", updated.accentRgb) != sizeof(uint32_t)) {
+    preferencesOk = false;
+    return "preferences_write";
+  }
+  preferences.putString("radar_nick", updated.nickname);
+  radarProfile = updated;
+  if (radarEnabled) radarBle.updateProfile(radarProfile, millis());
+  autoSleep.activity(millis());
+  if (menuOpen) drawMenu();
+  else if (radarScopeOpen) drawRadarScopeFrame(millis());
+  return nullptr;
+}
+
+const char *triggerDemoPulse() {
+  if (!displayOk) return "display_unavailable";
+  if (!frame) return "psram_unavailable";
+  const uint32_t now = millis();
+  BadgeRadar::PeerBeacon demo;
+  demo.hasAdv = true;
+  demo.hasScanResponse = true;
+  demo.rollingId = 0x5000U + (++radarDemoStep);
+
+  // Pick 1, 2, or 3 armed games cycling through Lv.1 -> Lv.2 -> Lv.3 so the user can preview every tier.
+  const unsigned wantGames = (radarDemoStep % 3U) + 1U;
+  uint64_t remaining = radarProfile.gameMask ? radarProfile.gameMask : BadgeRadar::kDefaultGameMask;
+  uint64_t picked = 0;
+  for (unsigned k = 0; k < wantGames && remaining; ++k) {
+    const int bit = BadgeRadar::lowestBit64(remaining);
+    if (bit < 0) break;
+    picked |= (1ULL << bit);
+    remaining &= ~(1ULL << bit);
+  }
+  demo.gameMask = picked;
+  if (wantGames == 3U) {
+    for (size_t i = 0; i < BadgeRadar::kMaxCustomTags; ++i) {
+      if (radarProfile.customTags[i] != 0) {
+        demo.customTags[0] = radarProfile.customTags[i];
+        break;
+      }
+    }
+    BadgeRadar::copyUtf8Bounded(demo.nickname, BadgeRadar::kMaxNicknameBytes, "Dr.Amiya");
+  } else if (wantGames == 2U) {
+    BadgeRadar::copyUtf8Bounded(demo.nickname, BadgeRadar::kMaxNicknameBytes, "Rover");
+  } else {
+    BadgeRadar::copyUtf8Bounded(demo.nickname, BadgeRadar::kMaxNicknameBytes, "Traveler");
+  }
+  const int8_t demoRssi = wantGames == 3U ? -50 : (wantGames == 2U ? -64 : -76);
+  BadgeRadar::AlertEvent event;
+  if (!radarEngine.ingest(radarProfile, demo, demoRssi, now, currentTimestampSec(), clockSynced, event, false)) {
+    // Fallback if profile has 0 games armed: synthesize direct preview event.
+    BadgeRadar::Profile previewLocal = radarProfile;
+    previewLocal.gameMask = BadgeRadar::kDefaultGameMask;
+    event.sequence = radarEngine.totalEncounters() + 1U;
+    event.rollingId = demo.rollingId;
+    event.match = BadgeRadar::evaluateMatch(previewLocal, demo);
+    event.rssi = demoRssi;
+    event.proximity = BadgeRadar::classifyProximity(demoRssi);
+    BadgeRadar::copyUtf8Bounded(event.nickname, BadgeRadar::kMaxNicknameBytes, demo.nickname);
+  }
+  wakePanel();
+  menuOpen = false;
+  radarScopeOpen = false;
+  clearGesture();
+  if (radarAlertMode == BadgeRadar::AlertMode::Quiet) {
+    // Preview explicitly shows Full card + sound even when quiet mode is selected.
+    animation.cancel(brightness);
+    radarAlert = event;
+    radarAlertActive = true;
+    radarAlertStarted = now;
+    radarAlertLastFrame = 0;
+    refreshGravity();
+    playMatchAudio(event.match);
+  } else {
+    triggerRadarAlert(event);
+  }
+  return nullptr;
+}
+
+void pollRadar() {
+  const uint32_t now = millis();
+  if (radarEnabled && radarBle.active()) {
+    radarBle.poll(now, [&](const BadgeRadar::PeerBeacon &peer, int8_t rssi) {
+      BadgeRadar::AlertEvent event;
+      if (radarEngine.ingest(radarProfile, peer, rssi, now, currentTimestampSec(), clockSynced, event, true)) {
+        triggerRadarAlert(event);
+      }
+      if (radarEngine.consumePeerMemoryDirty()) saveRadarPeerMemory();
+    });
+  }
+  if (sleeping || menuOpen || !displayOk || !frame) return;
+  if (radarScopeOpen) {
+    if (now - radarScopeLastFrame >= 70U) {
+      drawRadarScopeFrame(now);
+    }
+    return;
+  }
+  if (radarAlertActive) {
+    const uint32_t elapsed = now - radarAlertStarted;
+    if (elapsed >= BadgeRadar::kAlertDurationMs) {
+      dismissRadarAlert(true);
+      return;
+    }
+    if (radarAlertLastFrame == 0 || now - radarAlertLastFrame >= 65U) {
+      const uint16_t *base = current >= 0 ? animation.snapshot() : nullptr;
+      auto *pixels = reinterpret_cast<uint16_t *>(frame);
+      const auto renderMode = radarAlertMode == BadgeRadar::AlertMode::Rim
+                                  ? BadgeRadar::AlertMode::Rim
+                                  : BadgeRadar::AlertMode::Full;
+      BadgeRadar::renderEncounterOverlay(base, pixels, radarAlert, renderMode,
+                                         elapsed, BadgeRadar::kAlertDurationMs);
+      gfx.draw16bitRGBBitmap(0, 0, pixels, LCD_WIDTH, LCD_HEIGHT);
+      radarAlertLastFrame = now;
+    }
+  }
+}
+
 const char *menuAction(const char *action) {
   if (!menuOpen || sleeping) return "menu_closed";
   if (!menuActionAllowed(menuPage, action, animation.motion == 2)) return "invalid_menu_action";
   if (strcmp(action, "back") == 0 && menuPage == MenuPage::Main) return setMenu(false);
   if (strcmp(action, "playback") == 0 || strcmp(action, "display") == 0 ||
-      strcmp(action, "timeout") == 0 || strcmp(action, "animation") == 0 ||
-      strcmp(action, "main") == 0 || strcmp(action, "back") == 0) {
+      strcmp(action, "radar") == 0 || strcmp(action, "timeout") == 0 ||
+      strcmp(action, "animation") == 0 || strcmp(action, "main") == 0 ||
+      strcmp(action, "back") == 0) {
     const MenuPage previousPage = menuPage;
     menuPage = strcmp(action, "playback") == 0 ? MenuPage::Playback
              : strcmp(action, "display") == 0 ? MenuPage::Display
+             : strcmp(action, "radar") == 0 ? MenuPage::Radar
              : strcmp(action, "timeout") == 0 ? MenuPage::Timeout
              : strcmp(action, "animation") == 0 ? MenuPage::Animation
              : strcmp(action, "back") == 0 && previousPage == MenuPage::Animation ? MenuPage::Display
@@ -805,6 +1421,37 @@ const char *menuAction(const char *action) {
     autoSleep.activity(millis());
     drawMenu();
     return nullptr;
+  }
+  if (strcmp(action, "radar_toggle") == 0) {
+    return setRadar(!radarEnabled, static_cast<uint8_t>(radarAlertMode));
+  }
+  if (strcmp(action, "radar_scope") == 0) {
+    return setRadarScope(true);
+  }
+  if (strcmp(action, "radar_sound") == 0) {
+    const char *err = setSfxConfig(!sfxEnabled, sfxVolume);
+    if (!err && sfxEnabled && audio.ok && sfxVolume > 0) {
+      restoreActiveCpu();
+      audio.playChime(BadgeRadar::MatchTier::Signal);
+    }
+    return err;
+  }
+  if (strcmp(action, "radar_standby") == 0) {
+    return setRadarStandby(!radarStandbyEnabled, radarWakeMode);
+  }
+  if (strcmp(action, "radar_alert") == 0) {
+    return setRadar(radarEnabled, (static_cast<uint8_t>(radarAlertMode) + 1U) % 3U);
+  }
+  if (strcmp(action, "radar_demo") == 0) {
+    return triggerDemoPulse();
+  }
+  if (strcmp(action, "power_off") == 0) {
+    const char *err = requestPmicPowerOff(false);
+    if (!err) {
+      menuOpen = false;
+      clearGesture();
+    }
+    return err;
   }
   if (strcmp(action, "transition_next") == 0) return setAnimation((animation.transition + 1) % 4, animation.motion, animation.rotationPeriod);
   if (strcmp(action, "motion_next") == 0) {
@@ -859,7 +1506,7 @@ const char *menuAction(const char *action) {
 }
 
 void pollSlideshow() {
-  if (!slideshowEnabled || sleeping || menuOpen) return;
+  if (!slideshowEnabled || sleeping || menuOpen || radarScopeOpen || radarAlertActive) return;
   if (millis() - slideshowStarted < static_cast<uint32_t>(slideshowInterval) * 1000U) return;
   resetSlideshowTimer();
   if (catalog.size() < 2) return;
@@ -937,14 +1584,129 @@ const char *receivePicture(unsigned slot, size_t length, uint32_t expectedCrc) {
   else catalog.insert(entry, updated);
   publishCatalog();
   const bool wasSleeping = sleeping;
-  if (wasSleeping) { gfx.displayOn(); enablePanelSync(); gfx.setBrightness(brightness); }
+  if (wasSleeping) { restoreActiveCpu(); gfx.displayOn(); enablePanelSync(); gfx.setBrightness(brightness); }
   error = animation.prepareImage(false, brightness);
   if (!error && !rememberCurrent(slot)) { animation.rejectImage(!menuOpen); error = "preferences_write"; }
   if (error) { if (wasSleeping) { gfx.setBrightness(0); gfx.displayOff(); } return error; }
   animation.commitImage();
   current = slot; currentCrc = transferCrc; player.commitManual(slot);
-  menuOpen = false; clearGesture(); wakePanel();
+  menuOpen = false; radarScopeOpen = false; radarAlertActive = false; clearGesture(); wakePanel();
   return nullptr;
+}
+
+const char *receiveSfx(uint8_t slot, size_t length, uint32_t expectedCrc) {
+  if (!storageOk) return "storage_unavailable";
+  if (slot >= BadgeSfx::kMaxSlots) return "invalid_sfx_slot";
+  if (length < BadgeSfx::kHeaderBytes || length > BadgeSfx::kMaxFileBytes) return "invalid_sfx_length";
+  restoreActiveCpu();
+  const size_t total = storageTotal, used = storageUsed;
+  if (used > total || length > total - used || total - used - length < BadgeJpeg::kStorageReserve) return "storage_full";
+  File file = LittleFS.open(kSfxTemporary, FILE_WRITE);
+  if (!file) return "storage_open";
+  auto abort = [&](const char *error) {
+    file.close();
+    LittleFS.remove(kSfxTemporary);
+    storageUsed = LittleFS.usedBytes();
+    return error;
+  };
+  Serial.print("READY\n");
+  const uint32_t started = millis();
+  uint32_t sum = 0xFFFFFFFFU;
+  for (size_t offset = 0; offset < length;) {
+    const size_t count = min(kChunkBytes, length - offset);
+    const uint32_t chunkStarted = millis();
+    size_t received = 0;
+    while (received < count) {
+      if (millis() - chunkStarted >= kChunkTimeout || millis() - started >= kTransferTimeout) {
+        drainAbandonedUpload();
+        return abort("upload_timeout");
+      }
+      const int available = Serial.available();
+      if (available > 0) {
+        const size_t wanted = min(count - received, static_cast<size_t>(available));
+        received += Serial.read(ioBuffer + received, wanted);
+      } else {
+        delay(1);
+      }
+    }
+    sum = updateCrc(sum, ioBuffer, count);
+    if (file.write(ioBuffer, count) != count) {
+      drainAbandonedUpload();
+      return abort("storage_write");
+    }
+    offset += count;
+    Serial.print("ACK\n");
+  }
+  if ((sum ^ 0xFFFFFFFFU) != expectedCrc) return abort("upload_crc_mismatch");
+  file.flush();
+  file.close();
+
+  file = LittleFS.open(kSfxTemporary, FILE_READ);
+  BadgeSfx::Header parsed;
+  uint32_t verifiedCrc = 0;
+  const bool valid = inspectSfxFile(file, parsed, verifiedCrc) && verifiedCrc == expectedCrc;
+  file.close();
+  if (!valid) return abort("invalid_sfx_format");
+
+  char path[24];
+  sfxPath(slot, path, sizeof(path));
+  if (!LittleFS.rename(kSfxTemporary, path)) return abort("storage_commit");
+  sfxCatalog[slot] = {true, static_cast<uint32_t>(length), verifiedCrc, parsed};
+  sfxSlotMask |= static_cast<uint16_t>(1U << slot);
+  storageUsed = LittleFS.usedBytes();
+  autoSleep.activity(millis());
+  return nullptr;
+}
+
+void sendSfxList() {
+  if (!storageOk) return reply("storage_unavailable");
+  String json;
+  if (!json.reserve(1024U)) return reply("sfx_list_unavailable");
+  char head[128];
+  snprintf(head, sizeof(head),
+           "{\"audio_ok\":%s,\"enabled\":%s,\"volume\":%u,\"max_slots\":%u,\"slots\":[",
+           audio.ok ? "true" : "false", sfxEnabled ? "true" : "false",
+           static_cast<unsigned>(sfxVolume), static_cast<unsigned>(BadgeSfx::kMaxSlots));
+  json += head;
+  bool first = true;
+  for (uint8_t s = 0; s < BadgeSfx::kMaxSlots; ++s) {
+    if (!sfxCatalog[s].occupied) continue;
+    if (!first) json += ',';
+    first = false;
+    char item[160];
+    snprintf(item, sizeof(item),
+             "{\"slot\":%u,\"bytes\":%lu,\"crc32\":%lu,\"codec\":%u,\"rate\":%u,\"samples\":%lu}",
+             static_cast<unsigned>(s),
+             static_cast<unsigned long>(sfxCatalog[s].bytes),
+             static_cast<unsigned long>(sfxCatalog[s].transferCrc),
+             static_cast<unsigned>(sfxCatalog[s].header.codec),
+             static_cast<unsigned>(sfxCatalog[s].header.sampleRate),
+             static_cast<unsigned long>(sfxCatalog[s].header.sampleCount));
+    json += item;
+  }
+  char bindHead[96];
+  snprintf(bindHead, sizeof(bindHead),
+           "],\"bindings\":{\"default\":%d,\"tiers\":[%d,%d,%d],\"games\":[",
+           static_cast<int>(sfxBindings.defaultSlot),
+           static_cast<int>(sfxBindings.tierSlots[0]),
+           static_cast<int>(sfxBindings.tierSlots[1]),
+           static_cast<int>(sfxBindings.tierSlots[2]));
+  json += bindHead;
+  for (size_t g = 0; g < BadgeRadar::kPresetGameCount; ++g) {
+    if (g > 0) json += ',';
+    json += String(static_cast<int>(sfxBindings.gameSlots[g]));
+  }
+  json += "]}}";
+  const uint32_t crc = updateCrc(0xFFFFFFFFU, reinterpret_cast<const uint8_t *>(json.c_str()), json.length()) ^ 0xFFFFFFFFU;
+  Serial.printf("DATA %u %lu\n", static_cast<unsigned>(json.length()), static_cast<unsigned long>(crc));
+  const uint32_t started = millis();
+  for (size_t offset = 0; offset < json.length();) {
+    const size_t wanted = min(kChunkBytes, json.length() - offset);
+    offset += Serial.write(reinterpret_cast<const uint8_t *>(json.c_str()) + offset, wanted);
+    if (millis() - started >= kTransferTimeout || !Serial.isConnected()) return;
+    delay(0);
+  }
+  Serial.print("\nOK\n");
 }
 
 void sendFrame(uint32_t crc, const uint8_t *pixels = frame) {
@@ -1013,10 +1775,163 @@ void sendMenuFrame() {
 }
 
 void sendDisplayFrame() {
-  if (sleeping || menuOpen || current < 0 || !animation.snapshot()) return reply("display_frame_unavailable");
+  if (sleeping || menuOpen) return reply("display_frame_unavailable");
+  if ((radarScopeOpen || radarAlertActive) && frame) {
+    sendFrame(updateCrc(0xFFFFFFFFU, frame, kFrameBytes) ^ 0xFFFFFFFFU, frame);
+    return;
+  }
+  if (current < 0 || !animation.snapshot()) return reply("display_frame_unavailable");
   const auto *pixels = reinterpret_cast<const uint8_t *>(animation.snapshot());
   sendFrame(updateCrc(0xFFFFFFFFU, pixels, kFrameBytes) ^ 0xFFFFFFFFU, pixels);
   animation.pauseClock();
+}
+
+void appendJsonEscaped(String &out, const char *text) {
+  out += '"';
+  if (text) {
+    for (const char *p = text; *p; ++p) {
+      const unsigned char c = static_cast<unsigned char>(*p);
+      if (c == '"' || c == '\\') {
+        out += '\\';
+        out += static_cast<char>(c);
+      } else if (c >= 32) {
+        out += static_cast<char>(c);
+      }
+    }
+  }
+  out += '"';
+}
+
+void sendRadarLog() {
+  String json;
+  const size_t count = radarEngine.historyCount();
+  if (!json.reserve(64U + count * 240U)) return reply("radar_log_unavailable");
+  json += "{\"total\":";
+  json += String(static_cast<unsigned long>(radarEngine.totalEncounters()));
+  json += ",\"entries\":[";
+  for (size_t i = 0; i < count; ++i) {
+    BadgeRadar::EncounterRecord rec;
+    if (!radarEngine.getHistory(i, rec)) continue;
+    if (i > 0) json += ',';
+    BadgeRadar::PeerStatus peerStatus = BadgeRadar::PeerStatus::Normal;
+    uint8_t peerStrikes = 0;
+    radarEngine.getPeerStatus(rec.rollingId, peerStatus, peerStrikes);
+    char head[272];
+    snprintf(head, sizeof(head),
+             "{\"seq\":%lu,\"peer\":\"%08lx\",\"games\":\"%016llx\",\"game_count\":%u,"
+             "\"custom_count\":%u,\"match\":%u,\"tier\":%u,\"rssi\":%d,\"accent\":\"%06lx\","
+             "\"ts\":%lu,\"ts_synced\":%s,\"strikes\":%u,\"peer_status\":\"%s\",\"nickname\":",
+             static_cast<unsigned long>(rec.sequence),
+             static_cast<unsigned long>(rec.rollingId),
+             static_cast<unsigned long long>(rec.sharedGameMask),
+             static_cast<unsigned>(rec.sharedGameCount),
+             static_cast<unsigned>(rec.sharedCustomCount),
+             static_cast<unsigned>(rec.matchPercent),
+             static_cast<unsigned>(rec.tier),
+             static_cast<int>(rec.bestRssi),
+             static_cast<unsigned long>(rec.accentRgb & 0xFFFFFFU),
+             static_cast<unsigned long>(rec.timestampSec),
+             rec.timeSynced ? "true" : "false",
+             static_cast<unsigned>(peerStrikes),
+             BadgeRadar::peerStatusName(peerStatus));
+    json += head;
+    appendJsonEscaped(json, rec.nickname);
+    json += '}';
+  }
+  json += "]}";
+  const uint32_t crc = updateCrc(0xFFFFFFFFU, reinterpret_cast<const uint8_t *>(json.c_str()), json.length()) ^ 0xFFFFFFFFU;
+  Serial.printf("DATA %u %lu\n", static_cast<unsigned>(json.length()), static_cast<unsigned long>(crc));
+  const uint32_t started = millis();
+  for (size_t offset = 0; offset < json.length();) {
+    const size_t wanted = min(kChunkBytes, json.length() - offset);
+    offset += Serial.write(reinterpret_cast<const uint8_t *>(json.c_str()) + offset, wanted);
+    if (millis() - started >= kTransferTimeout || !Serial.isConnected()) return;
+    delay(0);
+  }
+  Serial.print("\nOK\n");
+}
+
+void sendRadarPeers() {
+  BadgeRadar::PeerMemoryEntry entries[BadgeRadar::kMaxPeerMemory];
+  const size_t count = radarEngine.copyPeerMemory(entries, BadgeRadar::kMaxPeerMemory);
+  String json;
+  if (!json.reserve(96U + count * 128U)) return reply("radar_peers_unavailable");
+  char top[96];
+  snprintf(top, sizeof(top),
+           "{\"uid\":\"%08lx\",\"strike_limit\":%u,\"max_peers\":%u,\"peers\":[",
+           static_cast<unsigned long>(radarBadgeUid),
+           static_cast<unsigned>(BadgeRadar::kDefaultStrikeLimit),
+           static_cast<unsigned>(BadgeRadar::kMaxPeerMemory));
+  json += top;
+  for (size_t i = 0; i < count; ++i) {
+    if (i > 0) json += ',';
+    char head[128];
+    snprintf(head, sizeof(head),
+             "{\"uid\":\"%08lx\",\"strikes\":%u,\"status\":\"%s\",\"order\":%lu,\"nickname\":",
+             static_cast<unsigned long>(entries[i].uid),
+             static_cast<unsigned>(entries[i].strikes),
+             BadgeRadar::peerStatusName(entries[i].status),
+             static_cast<unsigned long>(entries[i].lastOrder));
+    json += head;
+    appendJsonEscaped(json, entries[i].nickname);
+    json += '}';
+  }
+  json += "]}";
+  const uint32_t crc = updateCrc(0xFFFFFFFFU, reinterpret_cast<const uint8_t *>(json.c_str()), json.length()) ^ 0xFFFFFFFFU;
+  Serial.printf("DATA %u %lu\n", static_cast<unsigned>(json.length()), static_cast<unsigned long>(crc));
+  const uint32_t started = millis();
+  for (size_t offset = 0; offset < json.length();) {
+    const size_t wanted = min(kChunkBytes, json.length() - offset);
+    offset += Serial.write(reinterpret_cast<const uint8_t *>(json.c_str()) + offset, wanted);
+    if (millis() - started >= kTransferTimeout || !Serial.isConnected()) return;
+    delay(0);
+  }
+  Serial.print("\nOK\n");
+}
+
+bool hexArgument64(const char *text, uint64_t &value) {
+  if (!text || !*text) return false;
+  if (text[0] == '0' && (text[1] == 'x' || text[1] == 'X')) text += 2;
+  if (!*text || strlen(text) > 16U) return false;
+  uint64_t result = 0;
+  for (const char *p = text; *p; ++p) {
+    uint8_t nibble = 0;
+    if (*p >= '0' && *p <= '9') nibble = static_cast<uint8_t>(*p - '0');
+    else if (*p >= 'a' && *p <= 'f') nibble = static_cast<uint8_t>(*p - 'a' + 10);
+    else if (*p >= 'A' && *p <= 'F') nibble = static_cast<uint8_t>(*p - 'A' + 10);
+    else return false;
+    result = (result << 4) | nibble;
+  }
+  value = result;
+  return true;
+}
+
+bool decodeNicknameToken(const char *token, char *out, size_t maxBytes) {
+  if (!token || !*token) {
+    out[0] = '\0';
+    return true;
+  }
+  if (strncmp(token, "hex:", 4) == 0) {
+    const char *hex = token + 4;
+    const size_t len = strlen(hex);
+    if ((len & 1U) != 0 || len / 2U > maxBytes) return false;
+    char raw[BadgeRadar::kMaxNicknameBytes + 1] = {};
+    for (size_t i = 0; i < len / 2U; ++i) {
+      auto nibble = [](char c, uint8_t &v) -> bool {
+        if (c >= '0' && c <= '9') { v = static_cast<uint8_t>(c - '0'); return true; }
+        if (c >= 'a' && c <= 'f') { v = static_cast<uint8_t>(c - 'a' + 10); return true; }
+        if (c >= 'A' && c <= 'F') { v = static_cast<uint8_t>(c - 'A' + 10); return true; }
+        return false;
+      };
+      uint8_t hi = 0, lo = 0;
+      if (!nibble(hex[i * 2], hi) || !nibble(hex[i * 2 + 1], lo)) return false;
+      raw[i] = static_cast<char>((hi << 4) | lo);
+    }
+    BadgeRadar::copyUtf8Bounded(out, maxBytes, raw);
+    return true;
+  }
+  BadgeRadar::copyUtf8Bounded(out, maxBytes, token);
+  return true;
 }
 
 void status() {
@@ -1054,12 +1969,46 @@ void status() {
     Serial.printf("\"gravity_ax\":%.4f,\"gravity_ay\":%.4f,\"gravity_az\":%.4f,",
                   gravity.pose.ax, gravity.pose.ay, gravity.pose.az);
   }
-  Serial.printf("\"transition_mode\":\"%s\",\"motion_mode\":\"%s\",\"rotation_period\":%u,\"animation_active\":%s,\"animation_angle\":%u,\"animation_frame_ms\":%lu,\"animation_error\":\"%s\",\"display_te_period_us\":%lu,\"display_transfer_us\":%lu,\"display_te_scans\":%lu}\n",
+  Serial.printf("\"transition_mode\":\"%s\",\"motion_mode\":\"%s\",\"rotation_period\":%u,\"animation_active\":%s,\"animation_angle\":%u,\"animation_frame_ms\":%lu,\"animation_error\":\"%s\",\"display_te_period_us\":%lu,\"display_transfer_us\":%lu,\"display_te_scans\":%lu,",
                 kTransitions[animation.transition], kMotions[animation.motion], animation.rotationPeriod,
-                !sleeping && !menuOpen && current >= 0 && animation.active() ? "true" : "false",
+                !sleeping && !menuOpen && !radarScopeOpen && !radarAlertActive && current >= 0 && animation.active() ? "true" : "false",
                 animation.angle(), static_cast<unsigned long>(animation.frameMs), animation.error,
                 static_cast<unsigned long>(panelScan.periodUs), static_cast<unsigned long>(animation.transferUs),
                 static_cast<unsigned long>(panelScan.scans));
+  String nickJson;
+  appendJsonEscaped(nickJson, radarProfile.nickname);
+  uint8_t bleAddr[6] = {};
+  radarBle.copyAddr(bleAddr);
+  Serial.printf("\"radar_enabled\":%s,\"radar_ble_ok\":%s,\"radar_adv_active\":%s,\"radar_adv_rc\":%d,\"radar_scan_rc\":%d,\"radar_rx_raw\":%lu,\"radar_ble_addr\":\"%02X:%02X:%02X:%02X:%02X:%02X\",\"radar_uid\":\"%08lx\",\"radar_muted_count\":%u,\"radar_whitelist_count\":%u,\"radar_alert_mode\":\"%s\",\"radar_scope_open\":%s,\"radar_game_mask\":\"%016llx\",\"radar_custom_tags\":[\"%06lx\",\"%06lx\",\"%06lx\",\"%06lx\"],\"radar_accent\":\"%06lx\",\"radar_nickname\":%s,\"radar_nearby_count\":%u,\"radar_encounter_count\":%lu,\"radar_time_synced\":%s,\"radar_standby_enabled\":%s,\"radar_standby_active\":%s,\"radar_wake_mode\":\"%s\",\"sfx_ok\":%s,\"sfx_enabled\":%s,\"sfx_volume\":%u,\"sfx_slot_mask\":%u}\n",
+                radarEnabled ? "true" : "false",
+                radarBle.ok() ? "true" : "false",
+                radarBle.advActive() ? "true" : "false",
+                radarBle.lastAdvRc(),
+                radarBle.lastScanRc(),
+                static_cast<unsigned long>(radarBle.rawRxCount()),
+                bleAddr[5], bleAddr[4], bleAddr[3], bleAddr[2], bleAddr[1], bleAddr[0],
+                static_cast<unsigned long>(radarBadgeUid),
+                static_cast<unsigned>(radarEngine.mutedPeerCount()),
+                static_cast<unsigned>(radarEngine.whitelistedPeerCount()),
+                BadgeRadar::alertModeName(radarAlertMode),
+                radarScopeOpen ? "true" : "false",
+                static_cast<unsigned long long>(radarProfile.gameMask),
+                static_cast<unsigned long>(radarProfile.customTags[0] & 0xFFFFFFU),
+                static_cast<unsigned long>(radarProfile.customTags[1] & 0xFFFFFFU),
+                static_cast<unsigned long>(radarProfile.customTags[2] & 0xFFFFFFU),
+                static_cast<unsigned long>(radarProfile.customTags[3] & 0xFFFFFFU),
+                static_cast<unsigned long>(radarProfile.accentRgb & 0xFFFFFFU),
+                nickJson.c_str(),
+                static_cast<unsigned>(radarEngine.activeTrackCount(millis())),
+                static_cast<unsigned long>(radarEngine.totalEncounters()),
+                clockSynced ? "true" : "false",
+                radarStandbyEnabled ? "true" : "false",
+                radarStandbyActive ? "true" : "false",
+                wakeModeName(radarWakeMode),
+                audio.ok ? "true" : "false",
+                sfxEnabled ? "true" : "false",
+                static_cast<unsigned>(sfxVolume),
+                static_cast<unsigned>(sfxSlotMask));
 }
 
 bool unsignedArgument(const char *text, uint32_t maximum, uint32_t &value) {
@@ -1108,10 +2057,10 @@ const char *deletePicture(unsigned slot) {
 }
 
 void dispatch(char *line) {
-  char *tokens[5] = {};
+  char *tokens[10] = {};
   char *save = nullptr;
   unsigned count = 0;
-  for (char *token = strtok_r(line, " \t\r", &save); token && count < 5;
+  for (char *token = strtok_r(line, " \t\r", &save); token && count < 10;
        token = strtok_r(nullptr, " \t\r", &save)) tokens[count++] = token;
   if (!count) return;
   uint32_t n = 0;
@@ -1119,6 +2068,158 @@ void dispatch(char *line) {
     status();
   } else if (count == 1 && strcmp(tokens[0], "LIST") == 0) {
     sendCatalog();
+  } else if (count == 1 && strcmp(tokens[0], "RADAR_LOG") == 0) {
+    sendRadarLog();
+  } else if (count == 1 && strcmp(tokens[0], "RADAR_PEERS") == 0) {
+    sendRadarPeers();
+  } else if ((count == 3 || count == 4) && strcmp(tokens[0], "RADAR_PEER_SET") == 0) {
+    uint64_t uid64 = 0;
+    char nick[BadgeRadar::kMaxNicknameBytes + 1] = {};
+    BadgeRadar::PeerStatus nextStatus = BadgeRadar::PeerStatus::Normal;
+    bool statusOk = true;
+    if (strcmp(tokens[2], "normal") == 0) nextStatus = BadgeRadar::PeerStatus::Normal;
+    else if (strcmp(tokens[2], "muted") == 0) nextStatus = BadgeRadar::PeerStatus::Muted;
+    else if (strcmp(tokens[2], "whitelist") == 0) nextStatus = BadgeRadar::PeerStatus::Whitelisted;
+    else statusOk = false;
+    if (!statusOk || !hexArgument64(tokens[1], uid64) || uid64 == 0 || uid64 > 0xFFFFFFFFULL ||
+        (count == 4 && !decodeNicknameToken(tokens[3], nick, BadgeRadar::kMaxNicknameBytes))) {
+      return reply("invalid_radar_peer");
+    }
+    if (!radarEngine.setPeerStatus(static_cast<uint32_t>(uid64), nextStatus, count == 4 ? nick : nullptr)) {
+      return reply("radar_peer_full");
+    }
+    if (radarEngine.consumePeerMemoryDirty() && !saveRadarPeerMemory()) {
+      return reply("preferences_write");
+    }
+    reply();
+  } else if (count == 2 && strcmp(tokens[0], "RADAR_PEER_DELETE") == 0) {
+    uint64_t uid64 = 0;
+    if (!hexArgument64(tokens[1], uid64) || uid64 == 0 || uid64 > 0xFFFFFFFFULL) {
+      return reply("invalid_radar_peer");
+    }
+    radarEngine.deletePeerMemory(static_cast<uint32_t>(uid64));
+    if (radarEngine.consumePeerMemoryDirty() && !saveRadarPeerMemory()) {
+      return reply("preferences_write");
+    }
+    reply();
+  } else if ((count == 1 || count == 2) && strcmp(tokens[0], "RADAR_PEER_CLEAR") == 0) {
+    const bool includeWhitelist = (count == 2 && strcmp(tokens[1], "all") == 0);
+    if (count == 2 && !includeWhitelist) return reply("invalid_radar_peer");
+    radarEngine.clearPeerMemory(includeWhitelist);
+    if (radarEngine.consumePeerMemoryDirty() && !saveRadarPeerMemory()) {
+      return reply("preferences_write");
+    }
+    reply();
+  } else if (count == 1 && strcmp(tokens[0], "RADAR_CLEAR") == 0) {
+    radarEngine.clearHistory();
+    reply();
+  } else if (count == 2 && strcmp(tokens[0], "RADAR_SCOPE") == 0 && unsignedArgument(tokens[1], 1, n)) {
+    reply(setRadarScope(n != 0));
+  } else if (count == 3 && strcmp(tokens[0], "RADAR") == 0) {
+    uint32_t mode = 0;
+    if (!unsignedArgument(tokens[1], 1, n) || !unsignedArgument(tokens[2], 2, mode)) {
+      return reply("invalid_radar_arguments");
+    }
+    reply(setRadar(n != 0, static_cast<uint8_t>(mode)));
+  } else if ((count == 7 || count == 8) && strcmp(tokens[0], "RADAR_PROFILE") == 0) {
+    uint64_t gmask = 0, c0 = 0, c1 = 0, c2 = 0, c3 = 0, acc = 0;
+    char nick[BadgeRadar::kMaxNicknameBytes + 1] = {};
+    if (!hexArgument64(tokens[1], gmask) || !hexArgument64(tokens[2], c0) || !hexArgument64(tokens[3], c1) ||
+        !hexArgument64(tokens[4], c2) || !hexArgument64(tokens[5], c3) || !hexArgument64(tokens[6], acc) ||
+        c0 > 0xFFFFFFULL || c1 > 0xFFFFFFULL || c2 > 0xFFFFFFULL || c3 > 0xFFFFFFULL || acc > 0xFFFFFFULL ||
+        (count == 8 && !decodeNicknameToken(tokens[7], nick, BadgeRadar::kMaxNicknameBytes))) {
+      return reply("invalid_radar_profile");
+    }
+    const uint32_t custom[BadgeRadar::kMaxCustomTags] = {
+        static_cast<uint32_t>(c0), static_cast<uint32_t>(c1),
+        static_cast<uint32_t>(c2), static_cast<uint32_t>(c3)};
+    reply(setRadarProfile(gmask, custom, static_cast<uint32_t>(acc), count == 8 ? nick : radarProfile.nickname));
+  } else if ((count == 4 || count == 5 || count == 6) && strcmp(tokens[0], "RADAR_SIM") == 0) {
+    uint64_t gmask = 0, c0 = 0, uid64 = 0;
+    char *end = nullptr;
+    errno = 0;
+    const long rssiVal = strtol(tokens[3], &end, 10);
+    char nick[BadgeRadar::kMaxNicknameBytes + 1] = "SimPeer";
+    const bool explicitUid = (count == 6);
+    if (!hexArgument64(tokens[1], gmask) || !hexArgument64(tokens[2], c0) || c0 > 0xFFFFFFULL ||
+        errno == ERANGE || !end || *end || rssiVal < -120 || rssiVal > 0 ||
+        (count >= 5 && !decodeNicknameToken(tokens[4], nick, BadgeRadar::kMaxNicknameBytes)) ||
+        (explicitUid && (!hexArgument64(tokens[5], uid64) || uid64 == 0 || uid64 > 0xFFFFFFFFULL))) {
+      return reply("invalid_radar_sim");
+    }
+    BadgeRadar::PeerBeacon sim;
+    sim.hasAdv = true;
+    sim.hasScanResponse = true;
+    sim.rollingId = explicitUid ? static_cast<uint32_t>(uid64) : (0x9000U + (++radarDemoStep));
+    sim.gameMask = gmask;
+    sim.customTags[0] = static_cast<uint32_t>(c0);
+    BadgeRadar::copyUtf8Bounded(sim.nickname, BadgeRadar::kMaxNicknameBytes, nick);
+    BadgeRadar::AlertEvent event;
+    if (!radarEngine.ingest(radarProfile, sim, static_cast<int8_t>(rssiVal), millis(),
+                            currentTimestampSec(), clockSynced, event, explicitUid)) {
+      return reply("radar_no_match");
+    }
+    if (radarEngine.consumePeerMemoryDirty()) saveRadarPeerMemory();
+    triggerRadarAlert(event);
+    reply();
+  } else if (count == 2 && strcmp(tokens[0], "TIME") == 0 && unsignedArgument(tokens[1], UINT32_MAX, n)) {
+    clockBaseEpoch = n;
+    clockBaseMillis = millis();
+    clockSynced = (n != 0);
+    reply();
+  } else if (count == 3 && strcmp(tokens[0], "RADAR_STANDBY") == 0) {
+    uint32_t wake = 0;
+    if (!unsignedArgument(tokens[1], 1, n) || !unsignedArgument(tokens[2], 2, wake)) {
+      return reply("invalid_radar_arguments");
+    }
+    reply(setRadarStandby(n != 0, static_cast<uint8_t>(wake)));
+  } else if (count == 1 && strcmp(tokens[0], "POWEROFF") == 0) {
+    reply(requestPmicPowerOff(false));
+  } else if (count == 1 && strcmp(tokens[0], "SFX_LIST") == 0) {
+    sendSfxList();
+  } else if (count == 3 && strcmp(tokens[0], "SFX_CONFIG") == 0) {
+    uint32_t vol = 0;
+    if (!unsignedArgument(tokens[1], 1, n) || !unsignedArgument(tokens[2], 100, vol)) {
+      return reply("invalid_sfx_arguments");
+    }
+    reply(setSfxConfig(n != 0, static_cast<uint8_t>(vol)));
+  } else if (count == 2 && strcmp(tokens[0], "SFX_DELETE") == 0 && unsignedArgument(tokens[1], BadgeSfx::kMaxSlots - 1U, n)) {
+    reply(deleteSfxSlot(static_cast<uint8_t>(n)));
+  } else if (count == 3 && strcmp(tokens[0], "SFX_BIND") == 0) {
+    char *end = nullptr;
+    errno = 0;
+    const long slotVal = strtol(tokens[2], &end, 10);
+    if (errno == ERANGE || !end || *end || slotVal < -1 || slotVal >= static_cast<long>(BadgeSfx::kMaxSlots)) {
+      return reply("invalid_sfx_slot");
+    }
+    reply(setSfxBind(tokens[1], static_cast<int>(slotVal)));
+  } else if (count == 2 && strcmp(tokens[0], "SFX_PLAY") == 0) {
+    if (!audio.ok) return reply("audio_unavailable");
+    char *end = nullptr;
+    errno = 0;
+    const long slotVal = strtol(tokens[1], &end, 10);
+    if (errno == ERANGE || !end || *end || slotVal < -3 || slotVal >= static_cast<long>(BadgeSfx::kMaxSlots)) {
+      return reply("invalid_sfx_slot");
+    }
+    restoreActiveCpu();
+    if (slotVal < 0) {
+      const auto tier = slotVal == -3 ? BadgeRadar::MatchTier::Soulmate
+                      : slotVal == -2 ? BadgeRadar::MatchTier::Resonance
+                      : BadgeRadar::MatchTier::Signal;
+      reply(audio.playChime(tier) ? nullptr : "audio_play_failed");
+    } else {
+      reply(playSfxSlotFile(static_cast<uint8_t>(slotVal)) ? nullptr : "audio_play_failed");
+    }
+  } else if (count == 4 && strcmp(tokens[0], "SFX_PUT") == 0) {
+    uint32_t length = 0, crc = 0;
+    if (!unsignedArgument(tokens[1], BadgeSfx::kMaxSlots - 1U, n) ||
+        !unsignedArgument(tokens[2], BadgeSfx::kMaxFileBytes, length) || length < BadgeSfx::kHeaderBytes ||
+        !unsignedArgument(tokens[3], UINT32_MAX, crc)) {
+      return reply("invalid_sfx_upload");
+    }
+    const char *error = receiveSfx(static_cast<uint8_t>(n), length, crc);
+    if (error) reply(error);
+    else Serial.printf("OK %lu\n", static_cast<unsigned long>(n));
   } else if (count == 1 && strcmp(tokens[0], "NEXT") == 0) {
     reply(nextPicture());
   } else if (count == 1 && strcmp(tokens[0], "PREVIOUS") == 0) {
@@ -1212,6 +2313,23 @@ void pollSerial() {
 }
 
 void applyGesture(GestureAction action, int capturedButton = -1) {
+  if (radarScopeOpen) {
+    if (action == GestureAction::OpenMenu) { setRadarScope(false); setMenu(true); return; }
+    if (action == GestureAction::Sleep) { setRadarScope(false); setSleeping(true); return; }
+    if (action == GestureAction::Next || action == GestureAction::Previous ||
+        action == GestureAction::Back || action == GestureAction::CloseMenu) {
+      setRadarScope(false);
+      return;
+    }
+  }
+  if (radarAlertActive && (action == GestureAction::Next || action == GestureAction::Previous)) {
+    standbyPulseWake = false;
+    radarStandbyActive = false;
+    radarBle.setScanTiming(BadgeRadar::BleRadio::kDefaultScanPeriodMs,
+                           BadgeRadar::BleRadio::kDefaultScanDurationMs);
+    dismissRadarAlert(true);
+    return;
+  }
   switch (action) {
     case GestureAction::Next: nextPicture(); break;
     case GestureAction::Previous: previousPicture(); break;
@@ -1315,14 +2433,23 @@ void initStorage() {
   storageOk = LittleFS.begin(false, "/badge", 4, "badge");
   if (!storageOk) return; // Existing data is never automatically formatted.
   LittleFS.remove(kTemporary);
+  LittleFS.remove(kSfxTemporary);
   catalogRevision = esp_random();
+  for (auto &entry : sfxCatalog) entry = SfxSlotEntry{};
+  sfxSlotMask = 0;
   File directory = LittleFS.open("/");
   if (!directory || !directory.isDirectory()) { storageOk = false; return; }
   for (File file = directory.openNextFile(); file; file = directory.openNextFile()) {
     uint32_t slot, storedCrc = 0, transferCrc = 0;
+    uint8_t sfxSlot = 0;
+    BadgeSfx::Header sfxHdr;
     if (!file.isDirectory() && BadgeJpeg::slotName(file.name(), slot) &&
         !inspectJpeg(file, storedCrc, transferCrc)) {
       catalog.push_back({static_cast<int32_t>(slot), static_cast<uint32_t>(file.size()), storedCrc, transferCrc});
+    } else if (!file.isDirectory() && BadgeSfx::sfxSlotName(file.name(), sfxSlot) &&
+               inspectSfxFile(file, sfxHdr, transferCrc)) {
+      sfxCatalog[sfxSlot] = {true, static_cast<uint32_t>(file.size()), transferCrc, sfxHdr};
+      sfxSlotMask |= static_cast<uint16_t>(1U << sfxSlot);
     }
     file.close(); delay(0); tickBootAnimation();
   }
@@ -1367,6 +2494,43 @@ void setup() {
     } else {
       animation.error = "invalid_saved_animation";
     }
+    radarEnabled = preferences.getBool("radar_en", false);
+    const uint8_t savedAlert = preferences.getUChar("radar_alert", 0);
+    radarAlertMode = savedAlert <= 2U ? static_cast<BadgeRadar::AlertMode>(savedAlert)
+                                      : BadgeRadar::AlertMode::Full;
+    radarStandbyEnabled = preferences.getBool("radar_sby", false);
+    const uint8_t savedWake = preferences.getUChar("radar_wake", 2);
+    radarWakeMode = savedWake <= 2U ? savedWake : 2U;
+    sfxEnabled = preferences.getBool("sfx_en", false);
+    sfxVolume = preferences.getUChar("sfx_vol", 75);
+    if (sfxVolume > 100U) sfxVolume = 75U;
+    if (preferences.getBytesLength("sfx_bind") == sizeof(sfxBindings)) {
+      preferences.getBytes("sfx_bind", &sfxBindings, sizeof(sfxBindings));
+    }
+    radarProfile.gameMask = preferences.getULong64("radar_gmask", BadgeRadar::kDefaultGameMask);
+    radarProfile.customTags[0] = preferences.getUInt("radar_c0", 0) & 0xFFFFFFU;
+    radarProfile.customTags[1] = preferences.getUInt("radar_c1", 0) & 0xFFFFFFU;
+    radarProfile.customTags[2] = preferences.getUInt("radar_c2", 0) & 0xFFFFFFU;
+    radarProfile.customTags[3] = preferences.getUInt("radar_c3", 0) & 0xFFFFFFU;
+    radarProfile.accentRgb = preferences.getUInt("radar_acc", 0) & 0xFFFFFFU;
+    const String savedNick = preferences.getString("radar_nick", "Badge");
+    BadgeRadar::copyUtf8Bounded(radarProfile.nickname, BadgeRadar::kMaxNicknameBytes, savedNick.c_str());
+    const uint32_t derivedUid = BadgeRadar::deriveBadgeUid(ESP.getEfuseMac());
+    radarBadgeUid = preferences.getUInt("radar_uid", 0);
+    if (radarBadgeUid == 0) {
+      radarBadgeUid = derivedUid;
+      preferences.putUInt("radar_uid", radarBadgeUid);
+    }
+    radarBle.configureUid(radarBadgeUid);
+    if (preferences.getBytesLength("radar_peers") == sizeof(BadgeRadar::PeerMemoryStore)) {
+      BadgeRadar::PeerMemoryStore storedPeers;
+      if (preferences.getBytes("radar_peers", &storedPeers, sizeof(storedPeers)) == sizeof(storedPeers)) {
+        radarEngine.importPeerMemory(storedPeers);
+      }
+    }
+  } else {
+    radarBadgeUid = BadgeRadar::deriveBadgeUid(ESP.getEfuseMac());
+    radarBle.configureUid(radarBadgeUid);
   }
   frame = static_cast<uint8_t *>(heap_caps_malloc(kFrameBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   animationOk = animation.begin();
@@ -1376,6 +2540,9 @@ void setup() {
   Wire.begin(IIC_SDA, IIC_SCL);
   Wire.setTimeOut(50);
   gravity.begin();
+  audio.begin();
+  audio.setVolume(sfxVolume);
+  syncRadarStandbyPolicy();
   pmuOk = power.begin(Wire, AXP2101_SLAVE_ADDRESS, IIC_SDA, IIC_SCL);
   if (pmuOk) {
     pmicPowerOffReady = PmicPowerOff::configureOnLevel(
@@ -1424,6 +2591,10 @@ void setup() {
   }
   bootAnimation.stop();
   if (!shown) drawWelcome();
+  if (radarEnabled && !radarBle.setEnabled(true, radarProfile, millis())) {
+    radarEnabled = false;
+  }
+  syncRadarStandbyPolicy();
   resetSlideshowTimer();
   autoSleep.activity(millis());
 }
@@ -1435,8 +2606,12 @@ void loop() {
   executePmicPowerOff();
   pollAutoSleep();
   executePmicPowerOff();
+  audio.poll();
+  pollRadar();
+  applyStandbyCpuIfIdle();
   pollSlideshow();
   refreshGravity();
-  animation.poll(!sleeping && !menuOpen && current >= 0 && !commandLength && !fingerDown, brightness);
-  delay(5);
+  animation.poll(!sleeping && !menuOpen && !radarScopeOpen && !radarAlertActive &&
+                 current >= 0 && !commandLength && !fingerDown, brightness);
+  delay(radarStandbyActive && sleeping && !standbyPulseWake ? 20 : 5);
 }

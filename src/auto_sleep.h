@@ -5,13 +5,19 @@
 
 struct AutoSleep {
   enum class Supply { Unknown, Usb, Battery };
+  static constexpr int kStandbyLowBatteryPercent = 15;
   uint32_t usbSeconds = 15;
   uint32_t batterySeconds = 0;
   uint32_t lastActivity = 0;
   Supply supply = Supply::Unknown;
+  bool radarStandbyEnabled = false;
 
   static bool validTimeout(uint32_t seconds) {
     return seconds == 0 || (seconds >= 5 && seconds <= 86400);
+  }
+
+  static bool standbyBatteryCritical(int batteryPercent) {
+    return batteryPercent >= 0 && batteryPercent <= kStandbyLowBatteryPercent;
   }
 
   static Supply decodeSupply(int status) {
@@ -51,10 +57,11 @@ struct AutoSleep {
     return timeoutSeconds() != 0 && remainingMs(now) == 0;
   }
 
-  enum class TimeoutAction { None, ScreenOff, PmicPowerOff };
+  enum class TimeoutAction { None, ScreenOff, PmicPowerOff, RadarStandby };
 
   TimeoutAction sleepAction() const {
-    return supply == Supply::Battery ? TimeoutAction::PmicPowerOff : TimeoutAction::ScreenOff;
+    if (supply != Supply::Battery) return TimeoutAction::ScreenOff;
+    return radarStandbyEnabled ? TimeoutAction::RadarStandby : TimeoutAction::PmicPowerOff;
   }
 
   TimeoutAction timeoutAction(uint32_t now) const {
