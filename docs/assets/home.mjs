@@ -125,6 +125,7 @@ function setupStage() {
     ["绝区零", "#c5f244"], ["崩铁", "#bbaaff"],
   ];
   const radarPeriod = 3;
+  const radarIntroDuration = 1.1;
   // Drive the word and its exit from the stage clock so pausing freezes both.
   const radarBounce = radarWord.animate([
     { offset: 0, opacity: 0, transform: "translateY(.24em) scale(.94, .88)", easing: "ease-out" },
@@ -762,17 +763,12 @@ function setupStage() {
       screenMesh = screen;
       powerKeyMesh = gltf.scene.getObjectByName("Side key 42");
       bootKeyMesh = gltf.scene.getObjectByName("Side key -40");
-      const material = screen.material.clone();
-      // True physical AMOLED: dark obsidian glass base + pure emissiveMap (no diffuse white double-exposure)
-      material.color.set(0x060608);
-      material.map = null;
-      material.emissive.set(0xffffff);
-      material.emissiveMap = texture;
-      material.emissiveIntensity = 0.94;
-      material.metalness = 0;
-      material.roughness = 0.24;
-      material.envMapIntensity = 0.22;
-      screen.material = material;
+      // Treat the panel as a display: keep scene lighting and tone mapping on the casing.
+      screen.material = new THREE.MeshBasicMaterial({
+        map: texture,
+        color: 0xeeeeee,
+        toneMapped: false,
+      });
 
       const front = new THREE.Vector3(0, 0, 1).transformDirection(screen.matrixWorld);
       if (front.z < 0.9) showStatus(status, "模型朝向和屏幕法线不一致。");
@@ -895,7 +891,9 @@ function setupStage() {
       if (beatIdx === 5) {
         if (activeBeat !== 5) radarElapsed = 0;
         else if (playing) radarElapsed += dt;
-        const index = Math.floor(radarElapsed / radarPeriod) % radarGames.length;
+        const isIntro = radarElapsed < radarIntroDuration;
+        const afterIntro = radarElapsed - radarIntroDuration;
+        const index = isIntro ? 0 : (1 + Math.floor(afterIntro / radarPeriod)) % radarGames.length;
         if (index !== radarIndex) {
           radarIndex = index;
           const [name, color] = radarGames[index];
@@ -913,10 +911,10 @@ function setupStage() {
             lineStretch.pause();
           }
         }
-        const phase = radarElapsed % radarPeriod;
+        const phase = isIntro ? radarPeriod - radarIntroDuration + radarElapsed : afterIntro % radarPeriod;
         if (lineStretch) lineStretch.currentTime = Math.min(600, phase * 1000);
         // First visit opens on the fully readable punchline.
-        radarBounce.currentTime = 1000 * (radarElapsed < radarPeriod ? Math.max(.6, phase) : phase);
+        radarBounce.currentTime = phase * 1000;
       }
       setActiveBeat(beatIdx);
     }
