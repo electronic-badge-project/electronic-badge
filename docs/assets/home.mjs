@@ -712,49 +712,214 @@ function setupStage() {
   const screenCanvas = document.createElement("canvas");
   screenCanvas.width = 512;
   screenCanvas.height = 512;
-  const screenContext = screenCanvas.getContext("2d", { willReadFrequently: true });
+  const screenContext = screenCanvas.getContext("2d");
   const texture = new THREE.CanvasTexture(screenCanvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.flipY = false;
+  texture.generateMipmaps = false;
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+
+  let dataTexture = null;
+  let useDataTexture = false;
+  let blackUploadRetries = 0;
+
+  const uploadScreenTexture = () => {
+    if (useDataTexture && dataTexture) {
+      const imgData = screenContext.getImageData(0, 0, 512, 512);
+      dataTexture.image.data.set(imgData.data);
+      dataTexture.needsUpdate = true;
+    } else {
+      texture.needsUpdate = true;
+    }
+  };
+
+  const switchToDataTexture = () => {
+    if (useDataTexture || !screenMesh) return;
+    dataTexture = new THREE.DataTexture(new Uint8Array(512 * 512 * 4), 512, 512, THREE.RGBAFormat);
+    dataTexture.colorSpace = THREE.SRGBColorSpace;
+    dataTexture.flipY = false;
+    dataTexture.generateMipmaps = false;
+    dataTexture.minFilter = THREE.LinearFilter;
+    dataTexture.magFilter = THREE.LinearFilter;
+    screenMesh.material.map = dataTexture;
+    screenMesh.material.needsUpdate = true;
+    useDataTexture = true;
+    uploadScreenTexture();
+  };
+
+  const webglScreenHasVisiblePixels = () => {
+    const gl = renderer.getContext();
+    if (!gl || gl.isContextLost()) return false;
+    const w = gl.drawingBufferWidth;
+    const h = gl.drawingBufferHeight;
+    if (w < 8 || h < 8) return false;
+    const cx = w >> 1;
+    const cy = h >> 1;
+    const dx = Math.max(2, Math.round(w * 0.1));
+    const dy = Math.max(2, Math.round(h * 0.1));
+    const px = new Uint8Array(4);
+    const points = [[cx, cy], [cx - dx, cy], [cx + dx, cy], [cx, cy - dy], [cx, cy + dy]];
+    try {
+      for (const [x, y] of points) {
+        gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        if (px[3] > 200 && px[0] + px[1] + px[2] > 12) return true;
+      }
+    } catch (_) {
+      return true;
+    }
+    return false;
+  };
 
   const baked = [null, null, null, null];
   window.__badgeBaked = baked;
+  const DEMO_FRAME_URLS = [
+    ["assets/demo/01.webp", "assets/demo/01.jpg"],
+    ["assets/demo/02.webp", "assets/demo/02.jpg"],
+    ["assets/demo/03.webp", "assets/demo/03.jpg"],
+    ["assets/demo/04.webp", "assets/demo/04.jpg"],
+  ];
   let radarEntryTurns = 0;
   let radarEntryElapsed = 1;
   let effect = { name: "place", dark: false, turns: 0 };
 
   const firstPhoto = document.querySelector(".stage-fallback");
-  const bake = (image, index) => {
-    if (!image.naturalWidth) return;
+  const SAMPLE_POINTS = [[256, 256], [160, 160], [352, 160], [160, 352], [352, 352]];
+  const canvasHasVisiblePixels = (ctx) => {
+    try {
+      for (const [x, y] of SAMPLE_POINTS) {
+        const px = ctx.getImageData(x, y, 1, 1).data;
+        if (px[3] > 200 && px[0] + px[1] + px[2] > 12) return true;
+      }
+    } catch (_) {
+      return true;
+    }
+    return false;
+  };
+
+  const bakeDrawable = (source) => {
     const copy = document.createElement("canvas");
     copy.width = 512;
     copy.height = 512;
-    copy.getContext("2d").drawImage(image, 0, 0, 512, 512);
-    baked[index] = copy;
-    ensureLoop();
+    const ctx = copy.getContext("2d");
+    ctx.drawImage(source, 0, 0, 512, 512);
+    return canvasHasVisiblePixels(ctx) ? copy : null;
   };
-  const watch = (image, index) => {
-    if (image.complete && image.naturalWidth) bake(image, index);
-    else image.addEventListener("load", () => bake(image, index), { once: true });
+
+  const loadViaImageTag = (url) =>
+    new Promise((resolve) => {
+      const img = new Image();
+      img.decoding = "sync";
+      let settled = false;
+      const done = (val) => {
+        if (settled) return;
+        settled = true;
+        resolve(val);
+      };
+      const finish = async () => {
+        if (settled) return;
+        if (!img.naturalWidth) { done(null); return; }
+        try { if (typeof img.decode === "function") await img.decode(); } catch (_) {}
+        done(bakeDrawable(img));
+      };
+      img.addEventListener("load", finish, { once: true });
+      img.addEventListener("error", () => done(null), { once: true });
+      img.src = url;
+      if (img.complete && img.naturalWidth) finish();
+    });
+
+  const loadFrameFromUrls = async (urls) => {
+    for (const url of urls) {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        if (attempt > 0) await new Promise((r) => setTimeout(r, 350 * attempt));
+        if (typeof fetch === "function" && typeof createImageBitmap === "function") {
+          try {
+            const res = await fetch(url, { cache: "default" });
+            if (res.ok) {
+              const blob = await res.blob();
+              const bitmap = await createImageBitmap(blob);
+              const bakedCanvas = bitmap.width > 0 && bitmap.height > 0 ? bakeDrawable(bitmap) : null;
+              bitmap.close();
+              if (bakedCanvas) return bakedCanvas;
+            }
+          } catch (_) {}
+        }
+        const bakedFromTag = await loadViaImageTag(url);
+        if (bakedFromTag) return bakedFromTag;
+      }
+    }
+    return null;
   };
-  canvas.addEventListener("webglcontextlost", () => {
+
+  const loadingFrames = [false, false, false, false];
+  const loadDemoFrame = async (index) => {
+    if (loadingFrames[index]) return;
+    loadingFrames[index] = true;
+    try {
+      // Fast path for index 0: reuse the already-decoded fallback <img> if it has visible pixels.
+      if (index === 0 && firstPhoto && firstPhoto.complete && firstPhoto.naturalWidth) {
+        try { if (typeof firstPhoto.decode === "function") await firstPhoto.decode(); } catch (_) {}
+        const fromFallback = bakeDrawable(firstPhoto);
+        if (fromFallback) {
+          baked[0] = fromFallback;
+          uploadScreenTexture();
+          ensureLoop();
+          return;
+        }
+      }
+      const canvasCopy = await loadFrameFromUrls(DEMO_FRAME_URLS[index]);
+      if (canvasCopy) {
+        baked[index] = canvasCopy;
+        uploadScreenTexture();
+        ensureLoop();
+      }
+    } finally {
+      loadingFrames[index] = false;
+    }
+  };
+
+  const ensureDemoFramesAlive = () => {
+    for (let i = 0; i < baked.length; i += 1) {
+      if (baked[i] && !canvasHasVisiblePixels(baked[i].getContext("2d"))) {
+        baked[i] = null;
+      }
+    }
+    if (!baked[0]) {
+      loadDemoFrame(0).then(() => {
+        for (let i = 1; i < DEMO_FRAME_URLS.length; i += 1) {
+          if (!baked[i]) void loadDemoFrame(i);
+        }
+      });
+    } else {
+      for (let i = 1; i < DEMO_FRAME_URLS.length; i += 1) {
+        if (!baked[i]) void loadDemoFrame(i);
+      }
+    }
+  };
+
+  if (firstPhoto) {
+    firstPhoto.addEventListener("load", () => {
+      if (!baked[0]) ensureDemoFramesAlive();
+    });
+  }
+  window.addEventListener("online", () => {
+    if (baked.some((frame) => !frame)) ensureDemoFramesAlive();
+  });
+
+  canvas.addEventListener("webglcontextlost", (event) => {
+    event.preventDefault();
+    blackUploadRetries = 0;
     view.classList.remove("is-ready");
     firstPhoto.removeAttribute("aria-hidden");
     showStatus(status, "三维画面暂时中断，先显示演示图。");
   });
-  canvas.addEventListener("webglcontextrestored", ensureLoop);
-  watch(firstPhoto, 0);
-
-  const loadRest = () => {
-    ["assets/demo/02.webp", "assets/demo/03.webp", "assets/demo/04.webp"].forEach((src, index) => {
-      const image = new Image();
-      image.decoding = "async";
-      image.src = src;
-      watch(image, index + 1);
-    });
-  };
-  if (firstPhoto.complete) loadRest();
-  else firstPhoto.addEventListener("load", loadRest, { once: true });
+  canvas.addEventListener("webglcontextrestored", () => {
+    blackUploadRetries = 0;
+    uploadScreenTexture();
+    ensureDemoFramesAlive();
+    ensureLoop();
+  });
+  ensureDemoFramesAlive();
 
   const loader = new GLTFLoader();
   loader.load(
@@ -775,6 +940,7 @@ function setupStage() {
       const front = new THREE.Vector3(0, 0, 1).transformDirection(screen.matrixWorld);
       if (front.z < 0.9) showStatus(status, "模型朝向和屏幕法线不一致。");
       modelLoaded = true;
+      uploadScreenTexture();
 
       window.__badge = {
         ready: true,
@@ -808,7 +974,7 @@ function setupStage() {
     camera.zoom = matchMedia("(max-width: 38rem) and (orientation: portrait)").matches ? 1.24 : 1;
     camera.updateProjectionMatrix();
     renderer.setSize(width, height, false);
-    if (modelLoaded) renderer.render(scene, camera);
+    if (modelLoaded && view.classList.contains("is-ready")) renderer.render(scene, camera);
   };
   new ResizeObserver(resize).observe(view);
   resize();
@@ -1000,7 +1166,7 @@ function setupStage() {
       effect = { name: "live", index: liveCtrl.sim.current, mode: "live", dark: liveCtrl.sim.sleeping, turns: 0 };
       try {
         liveCtrl.drawTo512(screenContext, baked, now);
-        texture.needsUpdate = true;
+        uploadScreenTexture();
         screenPainted = true;
       } catch (error) {
         window.__badgeError = `${error.message} effect=live`;
@@ -1010,7 +1176,7 @@ function setupStage() {
       effect = { name: "live-paused", index: liveCtrl.sim.current, mode: "live", dark: liveCtrl.sim.sleeping, turns: 0 };
       try {
         liveCtrl.drawTo512(screenContext, baked, now);
-        texture.needsUpdate = true;
+        uploadScreenTexture();
         screenPainted = true;
       } catch (error) {
         window.__badgeError = `${error.message} effect=live-paused`;
@@ -1033,17 +1199,39 @@ function setupStage() {
       }
       try {
         paintScreen(screenContext, effect);
-        texture.needsUpdate = true;
+        uploadScreenTexture();
         screenPainted = true;
       } catch (error) {
         window.__badgeError = `${error.message} effect=${effect.name}`;
       }
     }
+    // Before hiding the fallback photo, flush & verify 2D canvas pixels AND confirm the WebGL
+    // framebuffer center actually rendered non-black pixels (auto-falling back to DataTexture if
+    // a mobile WebGL driver drops CanvasTexture uploads).
+    const needsReadyCheck =
+      modelLoaded &&
+      baked[0] &&
+      screenPainted &&
+      !view.classList.contains("is-ready") &&
+      !renderer.getContext().isContextLost();
+    const canvasReady = needsReadyCheck && canvasHasVisiblePixels(screenContext);
+    if (canvasReady) uploadScreenTexture();
     renderer.render(scene, camera);
-    if (modelLoaded && baked[0] && screenPainted && !view.classList.contains("is-ready") && !renderer.getContext().isContextLost()) {
-      view.classList.add("is-ready");
-      firstPhoto.setAttribute("aria-hidden", "true");
-      if (window.__badge.frontZ >= 0.9) showStatus(status, "演示图已经在圆屏上。");
+    if (canvasReady) {
+      const centerFacesFront = !isDragging && Math.abs(userYaw) < 0.6 && Math.abs(userPitch) < 0.6 && !effect.dark;
+      if (!centerFacesFront || webglScreenHasVisiblePixels()) {
+        blackUploadRetries = 0;
+        view.classList.add("is-ready");
+        firstPhoto.setAttribute("aria-hidden", "true");
+        if (window.__badge.frontZ >= 0.9) showStatus(status, "演示图已经在圆屏上。");
+      } else {
+        blackUploadRetries += 1;
+        if (blackUploadRetries === 3 && !useDataTexture) {
+          switchToDataTexture();
+        } else {
+          uploadScreenTexture();
+        }
+      }
     }
 
     const settling =
@@ -1060,13 +1248,25 @@ function setupStage() {
       Math.abs(targetLightIntensity - lightIntensity) > 0.004 ||
       (hoverActive && (Math.abs(ptrNx * 0.48 - lightX) > 0.001 || Math.abs(-ptrNy * 0.48 - lightY) > 0.001));
 
-    if (playing || settling || !modelLoaded) {
+    const waitingForReady = !view.classList.contains("is-ready") && blackUploadRetries < 8;
+    if (playing || settling || !modelLoaded || !baked[0] || waitingForReady) {
       rafId = requestAnimationFrame(loop);
     }
   }
 
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden && filmVisible) ensureLoop();
+    if (!document.hidden && filmVisible) {
+      ensureDemoFramesAlive();
+      uploadScreenTexture();
+      ensureLoop();
+    }
+  });
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) {
+      ensureDemoFramesAlive();
+      uploadScreenTexture();
+      ensureLoop();
+    }
   });
 
   syncCinemaMode();
@@ -1441,10 +1641,10 @@ function setupStudioDemo() {
   };
 
   const DEMO_SOURCES = [
-    "assets/demo/01.webp",
-    "assets/demo/02.webp",
-    "assets/demo/03.webp",
-    "assets/demo/04.webp",
+    ["assets/demo/01.webp", "assets/demo/01.jpg"],
+    ["assets/demo/02.webp", "assets/demo/02.jpg"],
+    ["assets/demo/03.webp", "assets/demo/03.jpg"],
+    ["assets/demo/04.webp", "assets/demo/04.jpg"],
   ];
 
   const loadedDemos = new Array(DEMO_SOURCES.length).fill(null);
@@ -1483,16 +1683,36 @@ function setupStudioDemo() {
   let fxRaf = 0;
 
   const ensureDemoImage = (index, onReady) => {
-    if (loadedDemos[index] && loadedDemos[index].complete && loadedDemos[index].naturalWidth) {
-      onReady(loadedDemos[index]);
+    const existing = loadedDemos[index];
+    if (existing && existing.complete && existing.naturalWidth) {
+      onReady(existing);
       return;
     }
-    const img = new Image();
-    img.decoding = "async";
-    img.src = DEMO_SOURCES[index];
-    loadedDemos[index] = img;
-    if (img.complete && img.naturalWidth) onReady(img);
-    else img.addEventListener("load", () => onReady(img), { once: true });
+    const candidates = DEMO_SOURCES[index];
+    let pos = 0;
+    const tryNext = () => {
+      if (pos >= candidates.length) return;
+      const img = new Image();
+      img.decoding = "sync";
+      let settled = false;
+      const finish = async () => {
+        if (settled) return;
+        settled = true;
+        if (!img.naturalWidth) { tryNext(); return; }
+        try { if (typeof img.decode === "function") await img.decode(); } catch (_) {}
+        loadedDemos[index] = img;
+        onReady(img);
+      };
+      img.addEventListener("load", finish, { once: true });
+      img.addEventListener("error", () => {
+        if (settled) return;
+        settled = true;
+        tryNext();
+      }, { once: true });
+      img.src = candidates[pos++];
+      if (img.complete && img.naturalWidth) finish();
+    };
+    tryNext();
   };
 
   const clampCenter = (img) => {
