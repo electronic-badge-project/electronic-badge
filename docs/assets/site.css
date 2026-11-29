@@ -2283,7 +2283,8 @@ html:not(.is-cinema-ready) .cap-live .live-console {
 }
 
 .cap-radar .radar-game {
-  min-inline-size: 4em;
+  inline-size: 2em;
+  text-align: start;
   position: relative;
   text-decoration: none;
   color: #ffe7a1;
@@ -2309,7 +2310,7 @@ html:not(.is-cinema-ready) .cap-live .live-console {
 }
 
 .cap-radar .cap-title {
-  text-align: start;
+  text-align: center;
   margin-block-end: .15em;
-  text-wrap: wrap;
+  white-space: nowrap;
 }
