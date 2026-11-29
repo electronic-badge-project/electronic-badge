@@ -597,6 +597,7 @@ html.is-live-sim .stage-view { animation-play-state: paused !important; }
 }
 
 .foot-controls {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2317,12 +2318,10 @@ html:not(.is-cinema-ready) .cap-live .live-console {
 
 
 .hero-scroll-hint {
-  position: fixed;
-  z-index: 3;
+  position: absolute;
   inset-inline-start: 50%;
-  inset-block-end: calc(1.4rem + env(safe-area-inset-bottom));
+  inset-block-end: calc(100% + 1rem);
   color: #fff;
-  opacity: .66;
   pointer-events: none;
   translate: -50% 0;
   transition: opacity 220ms ease;
@@ -2331,12 +2330,12 @@ html:not(.is-cinema-ready) .cap-live .live-console {
 .hero-scroll-hint::before {
   content: "";
   display: block;
-  inline-size: .88rem;
-  block-size: .88rem;
-  border-inline-end: 2px solid;
-  border-block-end: 2px solid;
+  inline-size: 1.1rem;
+  block-size: 1.1rem;
+  border-inline-end: 3px solid;
+  border-block-end: 3px solid;
   rotate: 45deg;
-  filter: blur(.4px) drop-shadow(0 0 5px #ffffff77);
+  filter: drop-shadow(0 0 5px #ffffff88);
 }
 
 html.is-scrolled .hero-scroll-hint {
